@@ -266,14 +266,23 @@
               const lines = extRes.result.lines;
               let container = document.querySelector("[data-testid='lyrics-container']") || document.querySelector("main [data-testid^='lyrics']");
               if (!container) {
-                const panel = document.querySelector("[data-testid='fullscreen-lyric']") || document.querySelector("div[data-testid*='lyrics']");
-                if (panel) {
-                  container = document.createElement("div");
-                  container.setAttribute("data-testid", "lyrics-container");
-                  panel.appendChild(container);
+                let panel = document.getElementById("fal-fallback-panel");
+                if (!panel) {
+                  panel = document.createElement("div");
+                  panel.id = "fal-fallback-panel";
+                  panel.innerHTML = `
+                    <div class="fal-fb-header">
+                      <span>Lyrify — لیریک جایگزین (LRCLIB)</span>
+                      <button id="fal-fb-close" type="button">×</button>
+                    </div>
+                    <div class="fal-fb-content" data-testid="lyrics-container"></div>
+                  `;
+                  document.documentElement.appendChild(panel);
+                  panel.querySelector("#fal-fb-close").addEventListener("click", () => panel.remove());
                 }
+                container = panel.querySelector("[data-testid='lyrics-container']");
               }
-              if (container && container.querySelectorAll(LINE_SEL).length === 0) {
+              if (container) {
                 container.innerHTML = "";
                 lines.forEach(text => {
                   const lineEl = document.createElement("div");
