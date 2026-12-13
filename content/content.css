@@ -90,6 +90,42 @@
   to { transform: rotate(360deg); }
 }
 
+/* پیام خطای خوانا (به‌جای پنهان‌ماندن در tooltip دکمه) */
+#fal-toast {
+  position: fixed;
+  bottom: 152px;
+  inset-inline-end: 18px;
+  z-index: 2147483100;
+  direction: rtl;
+  unicode-bidi: isolate;
+  font-family: "Segoe UI", Tahoma, sans-serif;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #ffb3b8;
+  background: rgba(24, 12, 12, 0.94);
+  border: 1px solid #e91429;
+  border-radius: 10px;
+  padding: 10px 14px;
+  max-width: 300px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+#fal-toast.show {
+  opacity: 1;
+  visibility: visible;
+}
+
+@media (max-width: 640px) {
+  #fal-toast {
+    bottom: 172px;
+    inset-inline-end: 10px;
+    max-width: 240px;
+  }
+}
+
 @media (max-width: 640px) {
   #fal-btn {
     bottom: 128px;

@@ -83,6 +83,22 @@
 
   function lyricEls() { return Array.from(document.querySelectorAll(LINE_SEL)); }
 
+  /* پیام خطای خوانا روی صفحه — خطا فقط در tooltip دکمه پنهان می‌ماند و
+   * کاربر نمی‌فهمد چرا «در حال ترجمه…» مانده؛ این باکس ۱۰ ثانیه دیده می‌شود */
+  let toastTimer = 0;
+  function showToast(text) {
+    let t = document.getElementById("fal-toast");
+    if (!t) {
+      t = document.createElement("div");
+      t.id = "fal-toast";
+      document.documentElement.appendChild(t);
+    }
+    t.textContent = text;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 10000);
+  }
+
   function sendMessage(msg) {
     try {
       const r = api.runtime.sendMessage(msg);
@@ -221,8 +237,18 @@
     state.busy = true;
     setStatus("busy", real.length);
     state.inflightSong = song;
+    let wdTimer = 0;
     try {
-      const r = await sendMessage({ type: "translate", song, lines: real });
+      /* watchdog: پاسخ باید حداکثر تا ۴۵ ثانیه برسد؛ وگرنه شبکه/پرووایدر
+       * مقصد در دسترس نیست و باید خطا دیده شود، نه «در حال ترجمهٔ» بی‌پایان
+       * (درخواستِ background ادامه می‌یابد و نتیجه در کش می‌نشیند) */
+      const watchdog = new Promise((_, rej) => {
+        wdTimer = setTimeout(() => rej(new Error("watchdog")), 45000);
+      });
+      const r = await Promise.race([
+        sendMessage({ type: "translate", song, lines: real }),
+        watchdog
+      ]);
       // اگر وسط درخواست آهنگ عوض شد، نتیجه را دور بریز و برای آهنگ جدید
       // زمان‌بندی کن (درخواست قدیمی خودش با پیام abort لغو شده است)
       if (pollSig() !== state.nowSig) { scheduleGather(400); return; }
@@ -231,6 +257,7 @@
         state.errorText = (r && r.error) || "خطای ناشناخته";
         state.errorUntil = Date.now() + 60000; // یک دقیقه تلاش مجدد خودکار نمی‌کنیم
         setStatus("error");
+        showToast(state.errorText);
         return;
       }
       r.lines.forEach((fa, i) => { if (i < real.length) state.map.set(real[i], fa); });
@@ -238,10 +265,14 @@
       sweep();
     } catch (e) {
       if (pollSig() !== state.nowSig) return; // خطای مربوط به آهنگ قبلی، رها کن
-      state.errorText = String((e && e.message) || e);
+      state.errorText = (String((e && e.message) || e) === "watchdog")
+        ? "پاسخی از موتور ترجمه دریافت نشد — احتمالاً سرور پرووایدر از این شبکه در دسترس نیست (فیلتر/تحریم؟). با VPN یا پرووایدر/مدل دیگر امتحان کن؛ برای تلاش مجدد کلیک کن"
+        : String((e && e.message) || e);
       state.errorUntil = Date.now() + 60000;
       setStatus("error");
+      showToast(state.errorText);
     } finally {
+      clearTimeout(wdTimer);
       state.busy = false;
       state.inflightSong = null;
     }

@@ -22,7 +22,8 @@ const DEFAULTS = {
   minIntervalMs: 900,      // فاصلهٔ حداقلی بین درخواست‌ها (تنظیم داخلی)
   backoffMs: 2200,         // مکث اولیهٔ تلاش مجدد (تنظیم داخلی)
   retryAfterCapMs: 30000,  // سقف انتظار برای header «Retry-After» (تنظیم داخلی)
-  deadlineMs: 300000       // حداکثر زمان کل ترجمهٔ یک آهنگ؛ بعدش خطای timeout (تنظیم داخلی)
+  fetchTimeoutMs: 25000,   // سقف هر تلاش fetch — قبلاً ۹۰ ثانیه بود و دکمه «در حال ترجمه» دقیق‌ها می‌چرخید
+  deadlineMs: 120000       // حداکثر زمان کل ترجمهٔ یک آهنگ؛ بعدش خطای timeout (تنظیم داخلی)
 };
 
 const PROVIDERS = {
@@ -89,6 +90,7 @@ const ERR_FA = {
   "http-429": "محدودیت نرخ یا سهمیهٔ روزانه — کمی صبر کن یا مدل سبک‌تری انتخاب کن",
   "http-402": "اعتبار این پرووایدر کافی نیست",
   "timeout": "پاسخ مدل بیش از حد طول کشید — مدل سبک‌تری امتحان کن",
+  "network": "اتصال به سرور پرووایدر برقرار نشد — اینترنت یا فیلتر/تحریم را چک کن (با VPN معمولاً حل می‌شود)",
   "canceled": "ترجمهٔ این آهنگ لغو شد (آهنگ عوض شد)",
   "baseUrl-missing": "آدرس سرور سفارشی خالی است",
   "bad-response": "پاسخ مدل نامعتبر بود — مدل دیگری امتحان کن"
@@ -96,6 +98,11 @@ const ERR_FA = {
 
 function faError(e) {
   const m = String((e && e.message) || e);
+  /* خطاهای شبکهٔ fetch به‌صورت TypeError/NetworkError خام می‌رسند؛ باید
+   * فارسیِ قابل فهم شوند وگرنه کاربر فقط «در حال ترجمه…» می‌بیند */
+  if (/networkerror|failed to fetch|fetch failed|load failed|net::|connection|econnrefused|enotfound|etimedout/i.test(m)) {
+    return ERR_FA["network"];
+  }
   const key = m.split(":")[0];
   if (ERR_FA[key]) {
     const rest = m.slice(key.length + 1, 90);
@@ -311,6 +318,7 @@ async function callProvider(settings, messages, opts) {
 
   const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : 2200;
   const raCap = (typeof settings.retryAfterCapMs === "number" && settings.retryAfterCapMs > 0) ? settings.retryAfterCapMs : 30000;
+  const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : 25000;
   let lastErr = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     // لغو خارجی (عوض‌شدن آهنگ) و ضرب‌الاجل کل، بدون تلاش مجدد
@@ -318,7 +326,7 @@ async function callProvider(settings, messages, opts) {
     if (o.deadlineAt && Date.now() > o.deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
 
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 90000);
+    const timer = setTimeout(() => ctl.abort(), fetchTimeout);
     const onExtAbort = () => ctl.abort();
     if (o.signal) o.signal.addEventListener("abort", onExtAbort);
     try {
@@ -535,9 +543,9 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    __test: {
-      DEFAULTS, PROVIDERS, getSettings, saveSettings,
-      cacheGet, cacheSet, cacheStats, cacheAll: () => storageGet(CACHE_KEY),
+      __test: {
+        DEFAULTS, PROVIDERS, getSettings, saveSettings, faError,
+        cacheGet, cacheSet, cacheStats, cacheAll: () => storageGet(CACHE_KEY),
       songKey, hashStr, buildMessages, parseTranslation,
       callProvider, translateTrack, fetchModels, runTest, rateGate,
       abortSong, songSig
