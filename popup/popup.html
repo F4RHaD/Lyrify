@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ترانه‌یاب</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <span class="logo"></span>
+      <h1>ترانه‌یاب</h1>
+      <label class="switch" title="روشن/خاموش">
+        <input type="checkbox" id="enabled">
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <div class="song">
+      <div class="status" id="statusLine">در انتظار پخش...</div>
+      <div class="title" id="songTitle"></div>
+      <div class="artist" id="songArtist"></div>
+    </div>
+
+    <div class="meta" id="providerLine"></div>
+
+    <div class="btns">
+      <button id="retranslate" type="button">ترجمهٔ مجدد این آهنگ</button>
+      <button id="openOptions" type="button" class="ghost">تنظیمات</button>
+    </div>
+
+    <div class="foot">
+      <span id="cacheLine">...</span>
+      <button id="clearCache" type="button" class="link">پاک‌کردن کش</button>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

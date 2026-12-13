@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>تنظیمات ترانه‌یاب</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>ترانه‌یاب</h1>
+      <p class="sub">تنظیمات موتور ترجمهٔ لایریک Spotify — همهٔ موارد این صفحه خودکار ذخیره می‌شوند.</p>
+    </header>
+
+    <section class="card">
+      <h2>موتور ترجمه</h2>
+
+      <label class="field">
+        <span>پرووایدر مدل زبانی</span>
+        <select id="provider"></select>
+      </label>
+
+      <label class="field">
+        <span>کلید API</span>
+        <div class="row">
+          <input id="apiKey" type="password" placeholder="مثلاً gsk_..." autocomplete="off" spellcheck="false">
+          <button id="toggleKey" type="button" class="mini">نمایش</button>
+        </div>
+        <span class="hint" id="keyHint"></span>
+      </label>
+
+      <label class="field">
+        <span>شناسهٔ مدل</span>
+        <div class="row">
+          <input id="model" list="modelList" placeholder="پیش‌فرض پرووایدر" autocomplete="off" spellcheck="false">
+          <datalist id="modelList"></datalist>
+          <button id="fetchModels" type="button" class="mini">بارگیری مدل‌ها</button>
+        </div>
+        <span class="hint">اگر مطمئن نیستی، «بارگیری مدل‌ها» را بزن تا فهرست واقعی این حساب فهرست شود و یکی را انتخاب کن.</span>
+      </label>
+
+      <label class="field hidden" id="baseUrlField">
+        <span>آدرس سرور (Base URL)</span>
+        <input id="baseUrl" type="text" dir="ltr" placeholder="http://127.0.0.1:8080/v1" autocomplete="off" spellcheck="false">
+        <span class="hint">مثلاً برای llama-server لوکال: http://127.0.0.1:8080/v1</span>
+      </label>
+
+      <div class="test-box">
+        <button id="testBtn" type="button">تست اتصال و ترجمه</button>
+        <div id="testOut" class="hidden" dir="rtl"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>سبک ترجمه</h2>
+      <div class="radios" id="styleRadios">
+        <label class="radio">
+          <input type="radio" name="style" value="poetic">
+          <strong>شاعرانه</strong>
+          <small>روان و برآمده از حس ترانه؛ بهترین انتخاب برای گوش‌دادن</small>
+        </label>
+        <label class="radio">
+          <input type="radio" name="style" value="balanced">
+          <strong>متعادل</strong>
+          <small>میانه‌ای میان وفاداری به متن و روانی</small>
+        </label>
+        <label class="radio">
+          <input type="radio" name="style" value="literal">
+          <strong>تحت‌اللفظی</strong>
+          <small>نزدیک به کلمه‌به‌کلمه؛ مناسب یادگیری زبان</small>
+        </label>
+      </div>
+
+      <label class="field">
+        <span>زبان مقصد</span>
+        <select id="targetLang">
+          <option value="fa">فارسی</option>
+          <option value="en">English</option>
+          <option value="ar">العربية</option>
+          <option value="tr">Türkçe</option>
+          <option value="ur">اردو</option>
+          <option value="ku">کوردی (سورانی)</option>
+          <option value="fr">Français</option>
+          <option value="de">Deutsch</option>
+          <option value="es">Español</option>
+          <option value="ru">Русский</option>
+          <option value="ja">日本語</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>کش ترجمه</h2>
+      <label class="check">
+        <input type="checkbox" id="cacheEnabled">
+        <span>فعال — ترجمهٔ هر آهنگ فقط یک‌بار از API گرفته و ذخیره می‌شود</span>
+      </label>
+      <label class="field">
+        <span>حداکثر آهنگ‌های کش‌شده</span>
+        <input id="cacheMax" type="number" min="20" max="5000" step="20">
+      </label>
+      <div class="row">
+        <button id="clearCache" type="button" class="mini">پاک‌کردن کش</button>
+        <span class="hint" id="cacheStatsOut"></span>
+      </div>
+    </section>
+
+    <section class="card note">
+      <h2>حریم خصوصی</h2>
+      <p>فقط <strong>متن لایریک + عنوان و نام خوانندهٔ</strong> همان آهنگی که پخش می‌کنی به پرووایدرِ انتخابیِ خودت ارسال می‌شود؛ هیچ دادهٔ دیگری (حساب، تاریخچهٔ پخش و...) ارسال نمی‌شود. کش فقط روی همین مرورگر ذخیره می‌شود.</p>
+    </section>
+
+    <div id="saveBar">ذخیره شد</div>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

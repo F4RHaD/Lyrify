@@ -1,0 +1,100 @@
+/* ترانه‌یاب — استایل تزریق داخل صفحهٔ open.spotify.com */
+
+/* ترجمهٔ فارسی زیر خط اصلی.
+ * داخل خودِ خطِ لایریک append می‌شود تا رنگِ حالت فعال/غیرفعال
+ * (که Spotify روی خط می‌گذارد) به آن هم به ارث برسد. */
+.fal-translation {
+  display: block;
+  direction: rtl;
+  unicode-bidi: isolate;
+  text-align: inherit;        /* fallback */
+  text-align: match-parent;   /* هم‌تراز با خط اصلی، متن راست‌به‌چپ */
+  font-family: "Vazirmatn", "Segoe UI", Tahoma, "Iranian Sans", sans-serif;
+  font-size: 0.78em;
+  font-weight: 400;
+  line-height: 1.55;
+  margin-top: 0.28em;
+  opacity: 0.75;
+  color: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+/* دکمهٔ شناور وضعیت/کنترل */
+#fal-btn {
+  position: fixed;
+  bottom: 108px;
+  inset-inline-end: 18px;
+  z-index: 2147483000;
+  direction: rtl;
+  font-family: "Segoe UI", Tahoma, sans-serif;
+  font-size: 12px;
+  line-height: 1;
+  color: #fff;
+  background: rgba(18, 18, 18, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 9px 14px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0.92;
+  transition: opacity 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+#fal-btn:hover {
+  opacity: 1;
+  border-color: #1ed760;
+}
+
+#fal-btn.fal-idlepage {
+  opacity: 0.45;
+}
+
+#fal-btn.fal-busy {
+  border-color: #1ed760;
+  color: #1ed760;
+}
+
+#fal-btn.fal-busy::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-inline-end: 6px;
+  border: 2px solid rgba(30, 215, 96, 0.35);
+  border-top-color: #1ed760;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: fal-spin 0.9s linear infinite;
+}
+
+#fal-btn.fal-done {
+  color: #1ed760;
+}
+
+#fal-btn.fal-error {
+  border-color: #e91429;
+  color: #ff8a92;
+}
+
+#fal-btn.fal-persian {
+  opacity: 0.6;
+}
+
+@keyframes fal-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 640px) {
+  #fal-btn {
+    bottom: 128px;
+    inset-inline-end: 10px;
+    font-size: 11px;
+    padding: 8px 11px;
+  }
+}

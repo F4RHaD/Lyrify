@@ -1,0 +1,39 @@
+name: release
+
+# با هر تگ v* : بیلد zip با شمارهٔ نسخهٔ manifest.json (باید با تگ بخواند)
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches manifest version
+        run: |
+          VERSION="$(python3 -c "import json; print(json.load(open('manifest.json'))['version'])")"
+          if [ "v${VERSION}" != "${GITHUB_REF_NAME}" ]; then
+            echo "تگ ${GITHUB_REF_NAME} با نسخهٔ manifest.json (${VERSION}) نمی‌خواند" >&2
+            exit 1
+          fi
+
+      - name: Build zip
+        run: |
+          VERSION="$(python3 -c "import json; print(json.load(open('manifest.json'))['version'])")"
+          zip -r "taraneyab-${VERSION}.zip" manifest.json background.js shared content options popup icons README.md
+          ls -la "taraneyab-${VERSION}.zip"
+
+      - name: Create release and upload asset
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "ترانه‌یاب v${{ github.ref_name }}"
+          body: |
+            بیلد آمادهٔ نصب: فایل zip پیوست را دانلود و مطابق README نصب کن.
+
+            تغییرات این نسخه در بخش «تاریخچهٔ تغییرات» [README](https://github.com/F4RHaD/Lyrify/blob/main/README.md) آمده است.
+          files: taraneyab-*.zip

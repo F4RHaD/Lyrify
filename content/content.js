@@ -1,0 +1,366 @@
+/* ترانه‌یاب — TaraneYab
+ * content.js: هوک پنل لایریک وب‌پلیر Spotify و تزریق ترجمهٔ فارسی
+ * دقیقاً زیر خط اصلی. منطق ترجمه و کش در background.js است.
+ *
+ * نکتهٔ نگهداری: اگر Spotify ساختار DOM را عوض کرد، فقط ثابت‌های
+ * سلکتور همین فایل را به‌روز کن (منبع الگو: پروژه‌های متن‌باز translatify/moegi).
+ */
+"use strict";
+
+(() => {
+  const api = (typeof browser !== "undefined") ? browser : chrome;
+
+  /* ---------------- سلکتورها (منبع پایدار: data-testid) ---------------- */
+
+  const LINE_SEL = "div[data-testid='lyrics-line']";
+  const TITLE_SELS = [
+    "[data-testid='context-item-info-title']",
+    "a[data-testid='now-playing-track-link']",
+    "[data-testid^='now-playing-widget'] a[href^='/track/']"
+  ];
+  const ARTIST_SELS = [
+    "[data-testid='context-item-info-artist']",
+    "[data-testid='context-item-info-subtitle']",
+    "[data-testid^='now-playing-widget'][data-testid$='-byline']"
+  ];
+  const TRACKLINK_SEL = "a[data-testid='now-playing-track-link'], [data-testid^='now-playing-widget'] a[href^='/track/']";
+
+  /* ---------------- وضعیت ---------------- */
+
+  const state = {
+    settings: { enabled: true },
+    trackId: "", title: "", artist: "", nowSig: "",
+    map: new Map(),        // متن خط اصلی -> ترجمهٔ فارسی
+    lastReqKey: "",
+    busy: false,
+    status: "idle",        // idle | busy | done | persian | error | off
+    errorText: "",
+    errorUntil: 0,
+    noLyricsTicks: 0,
+    forceOnce: false,      // ترجمهٔ اجباری: پرچم «ترجمهٔ مجدد» از پاپ‌آپ
+    inflightSong: null,    // آهنگی که درخواستش در جریان است (برای لغو)
+    gatherTimer: 0, sweepTimer: 0
+  };
+
+  /* ---------------- ابزار ---------------- */
+
+  const shared = (typeof globalThis !== "undefined" && globalThis.TYshared)
+    || (typeof window !== "undefined" && window.TYshared) || null;
+
+  /* آیا متن از پیش فارسی است؟ (منطق در shared/detect.js — با حروف مختص هر
+   * زبان، نه کل بلوک عربیِ یونی‌کد که عربی/اردو/کردی را هم می‌گیرد) */
+  function looksPersian(text) {
+    return shared ? shared.looksPersian(text) : false;
+  }
+
+  function normText(s) { return (s || "").replace(/\s+/g, " ").trim(); }
+
+  function hashStr(s) {
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+    return h.toString(16).padStart(8, "0");
+  }
+
+  function isTranslatable(t) {
+    return t.length > 0 && /[\p{L}\p{N}]/u.test(t) && !/^[♪♫~\-–—*.° ]+$/.test(t);
+  }
+
+  function readFirstText(sels) {
+    for (const sel of sels) {
+      const el = document.querySelector(sel);
+      const t = el && el.textContent;
+      if (t && normText(t)) return normText(t);
+    }
+    return "";
+  }
+
+  function readTrackId() {
+    const a = document.querySelector(TRACKLINK_SEL);
+    if (!a) return "";
+    const m = (a.getAttribute("href") || "").match(/\/track\/([A-Za-z0-9]+)/);
+    return m ? m[1] : "";
+  }
+
+  function lyricEls() { return Array.from(document.querySelectorAll(LINE_SEL)); }
+
+  function sendMessage(msg) {
+    try {
+      const r = api.runtime.sendMessage(msg);
+      return (r && typeof r.then === "function") ? r : Promise.resolve(r);
+    } catch (e) { return Promise.reject(e); }
+  }
+
+  async function loadSettings() {
+    try {
+      const r = await sendMessage({ type: "settings" });
+      if (r && r.ok && r.settings) state.settings = r.settings;
+    } catch (e) { /* background در دسترس نیست */ }
+  }
+
+  /* ---------------- تزریق ترجمه زیر خط اصلی ---------------- */
+
+  function injectOne(el) {
+    if (!el) return;
+    const text = normText(el.textContent);
+    const h = text ? hashStr(text) : "";
+    const existing = el.querySelector(":scope > .fal-translation");
+    if (el.dataset.faText === h && existing) return; // همین خط قبلاً تزریق شده
+
+    if (existing) existing.remove();
+    el.dataset.faText = h;
+    if (!text) return;
+
+    const fa = state.map.get(text);
+    if (fa === undefined) return; // هنوز ترجمه‌اش نرسیده
+
+    const div = document.createElement("div");
+    div.className = "fal-translation";
+    div.dir = "rtl";
+    div.textContent = fa;
+    el.appendChild(div);
+  }
+
+  function sweep() {
+    if (!state.settings.enabled) return;
+    lyricEls().forEach(injectOne);
+  }
+
+  /* Spotify گاهی خط‌ها را از نو می‌سازد (اسکرول مجازی/تمام‌صفحه)؛
+   * با کشِ در حافظه، بی‌درنگ بازنویسی می‌کنیم (الگوی eager-restore). */
+  const restoreObserver = new MutationObserver(() => {
+    if (state.sweepTimer) return;
+    state.sweepTimer = setTimeout(() => {
+      state.sweepTimer = 0;
+      sweep();
+      if (!state.map.size && !state.busy && state.status !== "done" &&
+          Date.now() > state.errorUntil && lyricEls().length) {
+        scheduleGather(700);
+      }
+    }, 80);
+  });
+
+  function clearInjected() {
+    document.querySelectorAll(".fal-translation").forEach((n) => n.remove());
+    lyricEls().forEach((el) => { delete el.dataset.faText; });
+  }
+
+  /* ---------------- چرخهٔ ترک: تشخیص تغییر آهنگ ---------------- */
+
+  function pollNowPlaying() {
+    const trackId = readTrackId();
+    const title = readFirstText(TITLE_SELS);
+    const artist = readFirstText(ARTIST_SELS);
+    const sig = trackId + "\u00a7" + title + "\u00a7" + artist;
+    if (sig === state.nowSig) return;
+    if (!title && !trackId) return; // در حال گذر بین صفحه‌ها
+    state.nowSig = sig;
+    state.trackId = trackId;
+    state.title = title;
+    state.artist = artist;
+    onSongChange();
+  }
+
+  function onSongChange() {
+    // درخواستِ آهنگ قبلی را لغو می‌کنیم تا سهمیهٔ پرووایدر هدر نرود و
+    // دکمهٔ «در حال ترجمه…» برای همیشه روی آهنگ جدید نماند
+    if (state.inflightSong) {
+      try { sendMessage({ type: "abort", song: state.inflightSong }).catch(() => {}); } catch (e) {}
+      state.inflightSong = null;
+    }
+    state.map = new Map();
+    state.lastReqKey = "";
+    state.status = "idle";
+    state.errorText = "";
+    state.errorUntil = 0;
+    state.noLyricsTicks = 0;
+    state.forceOnce = false;
+    clearInjected();
+    setStatus("idle"); // برچسب کهنهٔ «در حال ترجمه…» فوراً پاک شود
+    scheduleGather(1200);
+  }
+
+  function scheduleGather(delay) {
+    clearTimeout(state.gatherTimer);
+    state.gatherTimer = setTimeout(gatherAndTranslate, delay);
+  }
+
+  async function gatherAndTranslate() {
+    if (!state.settings.enabled) { setStatus("off"); return; }
+    // اگر درخواست قبلی هنوز در جریان است، به‌جای رهاکردن، دوباره زمان‌بندی
+    // می‌کنیم؛ وگرنه آهنگ جدید هرگز ترجمه نمی‌شد (باگ نسخهٔ ۱٫۰)
+    if (state.busy) { scheduleGather(2000); return; }
+    if (Date.now() < state.errorUntil) { setStatus("error"); return; }
+
+    const els = lyricEls();
+    const texts = els.map((el) => normText(el.textContent));
+    const real = texts.filter(isTranslatable);
+
+    if (!els.length || real.length < 3) {
+      // هنوز رندر کامل نشده یا آهنگ لایریک ندارد؛ بعد از چند بار رها کن
+      if (++state.noLyricsTicks > 40) { setStatus(state.map.size ? "done" : "idle"); return; }
+      scheduleGather(2500);
+      return;
+    }
+    state.noLyricsTicks = 0;
+
+    // آهنگ فارسی رد می‌شود — مگر آن‌که کاربر از پاپ‌آپ «ترجمهٔ مجدد» زده باشد
+    const forced = state.forceOnce;
+    state.forceOnce = false;
+    if (!forced && looksPersian(real.join(" "))) { setStatus("persian"); return; }
+
+    const song = {
+      trackId: state.trackId,
+      title: state.title,
+      artist: state.artist,
+      lyricsHash: hashStr(texts.join("\n"))
+    };
+    const reqKey = (song.trackId || song.title) + ":" + song.lyricsHash;
+    if (reqKey === state.lastReqKey && state.map.size) return;
+    state.lastReqKey = reqKey;
+
+    state.busy = true;
+    setStatus("busy", real.length);
+    state.inflightSong = song;
+    try {
+      const r = await sendMessage({ type: "translate", song, lines: real });
+      // اگر وسط درخواست آهنگ عوض شد، نتیجه را دور بریز و برای آهنگ جدید
+      // زمان‌بندی کن (درخواست قدیمی خودش با پیام abort لغو شده است)
+      if (pollSig() !== state.nowSig) { scheduleGather(400); return; }
+      if (!r || !r.ok) {
+        if (r && r.code === "canceled") { scheduleGather(1500); return; } // لغو (مثل تب دیگر)
+        state.errorText = (r && r.error) || "خطای ناشناخته";
+        state.errorUntil = Date.now() + 60000; // یک دقیقه تلاش مجدد خودکار نمی‌کنیم
+        setStatus("error");
+        return;
+      }
+      r.lines.forEach((fa, i) => { if (i < real.length) state.map.set(real[i], fa); });
+      setStatus("done", r.fromCache);
+      sweep();
+    } catch (e) {
+      if (pollSig() !== state.nowSig) return; // خطای مربوط به آهنگ قبلی، رها کن
+      state.errorText = String((e && e.message) || e);
+      state.errorUntil = Date.now() + 60000;
+      setStatus("error");
+    } finally {
+      state.busy = false;
+      state.inflightSong = null;
+    }
+  }
+
+  function pollSig() {
+    return readTrackId() + "\u00a7" + readFirstText(TITLE_SELS) + "\u00a7" + readFirstText(ARTIST_SELS);
+  }
+
+  /* ---------------- دکمهٔ شناور و وضعیت ---------------- */
+
+  function ensureButton() {
+    if (document.getElementById("fal-btn")) return;
+    const b = document.createElement("button");
+    b.id = "fal-btn";
+    b.type = "button";
+    b.dir = "rtl";
+    b.title = "ترانه‌یاب";
+    b.addEventListener("click", onButtonClick);
+    document.documentElement.appendChild(b);
+    setStatus(state.status);
+  }
+
+  async function onButtonClick() {
+    if (state.busy) return;
+    if (state.status === "error") {
+      // کلیک روی حالت خطا = تلاش دوباره
+      state.errorUntil = 0;
+      state.lastReqKey = "";
+      state.status = "idle";
+      scheduleGather(100);
+      return;
+    }
+    const next = !state.settings.enabled;
+    state.settings.enabled = next;
+    try { await sendMessage({ type: "saveSettings", patch: { enabled: next } }); } catch (e) {}
+    if (next) {
+      setStatus("idle");
+      if (!state.map.size) scheduleGather(300);
+      else sweep();
+    } else {
+      clearInjected();
+      setStatus("off");
+    }
+  }
+
+  function setStatus(kind, arg) {
+    state.status = kind;
+    const b = document.getElementById("fal-btn");
+    if (!b) return;
+    b.className = "fal-" + kind;
+    const hasLines = !!lyricEls().length;
+    b.classList.toggle("fal-idlepage", !hasLines);
+    if (kind === "busy") {
+      b.title = "در حال ترجمه…" + (typeof arg === "number" ? " (" + arg + " خط)" : "");
+      b.textContent = "در حال ترجمه…";
+    } else if (kind === "done") {
+      b.title = "ترجمه شد" + (arg ? " (از کش)" : "");
+      b.textContent = "ترجمه: روشن";
+    } else if (kind === "persian") {
+      b.title = "این آهنگ فارسی تشخیص داده شد — اگر اشتباه است، از پنجرهٔ افزونه «ترجمهٔ مجدد» را بزن";
+      b.textContent = "فارسی";
+    } else if (kind === "error") {
+      b.title = state.errorText || "خطا — برای تلاش مجدد کلیک کن";
+      b.textContent = "خطا (کلیک: تلاش مجدد)";
+    } else if (kind === "off") {
+      b.title = "ترجمه خاموش — برای روشن‌کردن کلیک کن";
+      b.textContent = "ترجمه: خاموش";
+    } else {
+      b.title = "ترجمهٔ لایریک — برای روشن/خاموش کلیک کن";
+      b.textContent = "ترجمهٔ لایریک";
+    }
+  }
+
+  /* ---------------- پیام از popup ---------------- */
+
+  api.runtime.onMessage.addListener((msg) => {
+    if (!msg || !msg.type) return;
+    if (msg.type === "retranslate") {
+      state.errorUntil = 0;
+      state.lastReqKey = "";
+      state.status = "idle";
+      state.noLyricsTicks = 0;
+      state.forceOnce = true; // حتی اگر فارسی/عربی تشخیص داده شود، ترجمه کن
+      scheduleGather(100);
+      return Promise.resolve({ ok: true });
+    }
+    if (msg.type === "getContentState") {
+      return Promise.resolve({
+        ok: true,
+        status: state.status,
+        errorText: state.errorText,
+        title: state.title,
+        artist: state.artist,
+        translated: state.map.size
+      });
+    }
+  });
+
+  /* ---------------- راه‌اندازی ---------------- */
+
+  async function init() {
+    await loadSettings();
+    ensureButton();
+    setStatus(state.settings.enabled ? "idle" : "off");
+    setInterval(pollNowPlaying, 900);
+    restoreObserver.observe(document.body, { childList: true, subtree: true });
+    pollNowPlaying();
+    scheduleGather(2000);
+
+    try {
+      api.storage.onChanged.addListener((changes, area) => {
+        if (area !== "local" || !changes.settings) return;
+        state.settings = changes.settings.newValue || state.settings;
+        if (state.settings.enabled) sweep();
+        else { clearInjected(); setStatus("off"); }
+      });
+    } catch (e) { /* Chrome-compat */ }
+  }
+
+  init();
+})();
