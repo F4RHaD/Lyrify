@@ -266,12 +266,12 @@
               const lines = extRes.result.lines;
               let container = document.querySelector("[data-testid='lyrics-container']") || document.querySelector("main [data-testid^='lyrics']");
               if (!container) {
-                const mainArea = document.querySelector("[data-testid='main-view']") || document.querySelector("main") || document.body;
-                if (mainArea) {
+                const rightSidebar = document.querySelector("[data-testid='right-sidebar']") || document.querySelector("aside") || document.querySelector("div[data-testid*='right-sidebar']");
+                if (rightSidebar) {
                   container = document.createElement("div");
                   container.setAttribute("data-testid", "lyrics-container");
-                  container.style.cssText = "display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: 100%; max-width: 800px; margin: 0 auto; padding: 64px 32px; box-sizing: border-box; background: rgba(18,18,18,0.85); border-radius: 16px; margin-top: 24px;";
-                  mainArea.prepend(container);
+                  container.style.cssText = "display: flex; flex-direction: column; align-items: flex-start; padding: 16px; box-sizing: border-box; width: 100%;";
+                  rightSidebar.appendChild(container);
                 }
               }
               if (container) {
@@ -279,7 +279,7 @@
                 lines.forEach(text => {
                   const lineEl = document.createElement("div");
                   lineEl.setAttribute("data-testid", "lyrics-line");
-                  lineEl.style.cssText = "font-size: 2rem; font-weight: 700; line-height: 1.25; margin-bottom: 24px; color: rgb(255, 255, 255); opacity: 0.7; transition: opacity 0.3s ease;";
+                  lineEl.style.cssText = "font-size: 1rem; font-weight: 600; line-height: 1.4; margin-bottom: 16px; color: rgb(255, 255, 255); opacity: 0.8; transition: opacity 0.3s ease;";
                   lineEl.textContent = text;
                   container.appendChild(lineEl);
                 });
