@@ -75,7 +75,13 @@
     noLyricsTicks: 0,
     forceOnce: false,      // ترجمهٔ اجباری: پرچم «ترجمهٔ مجدد» از پاپ‌آپ
     inflightSong: null,    // آهنگی که درخواستش در جریان است (برای لغو)
-    gatherTimer: 0, sweepTimer: 0
+    gatherTimer: 0, sweepTimer: 0,
+    fallbackCheckedSig: "",
+    fallbackItems: [], fallbackLines: [],
+    lastActiveIdx: -1,
+    extractedCardColor: null,
+    extractedInactiveColor: null,
+    extractedGradient: null
   };
 
   /* ---------------- ابزار ---------------- */
@@ -186,16 +192,29 @@
 
   /* Spotify گاهی خط‌ها را از نو می‌سازد (اسکرول مجازی/تمام‌صفحه)؛
    * با کشِ در حافظه، بی‌درنگ بازنویسی می‌کنیم (الگوی eager-restore). */
-  const restoreObserver = new MutationObserver(() => {
+  const restoreObserver = new MutationObserver((mutations) => {
+    // نادیده‌گرفتن تغییرات داخل المان‌های خود افزونه یا نوار زمان پخش تا از لوپ و کندی فایرفاکس جلوگیری شود
+    let hasRelevant = false;
+    for (let i = 0; i < mutations.length; i++) {
+      const target = mutations[i].target;
+      if (!target || !target.closest) continue;
+      if (target.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-toast, [data-testid='playback-position'], [data-testid='playback-progressbar']")) {
+        continue;
+      }
+      hasRelevant = true;
+      break;
+    }
+    if (!hasRelevant) return;
     if (state.sweepTimer) return;
     state.sweepTimer = setTimeout(() => {
       state.sweepTimer = 0;
       sweep();
       if (!state.map.size && !state.busy && state.status !== "done" &&
+          state.status !== "persian" && state.status !== "off" &&
           Date.now() > state.errorUntil && lyricEls().length) {
         scheduleGather(700);
       }
-    }, 80);
+    }, 250);
   });
 
   function clearInjected() {
@@ -206,6 +225,11 @@
   /* ---------------- چرخهٔ ترک: تشخیص تغییر آهنگ ---------------- */
 
   function pollNowPlaying() {
+    // اگر سایدبار راست بعداً باز شد و لایریک جایگزین آماده بود، کارت را بساز
+    if (state.fallbackLines && state.fallbackLines.length && !document.getElementById("lyrify-native-card")) {
+      const rs = document.querySelector("aside[aria-label='Now playing view'], [data-testid='right-sidebar'], aside, .Root__right-sidebar");
+      if (rs) renderFallbackLyrics(state.fallbackItems, state.fallbackLines);
+    }
     const info = readSongInfo();
     const trackId = info.trackId;
     const title = info.title;
@@ -257,108 +281,235 @@
   }
 
   function updateActiveLines(activeIdx) {
-    const cardLines = document.querySelectorAll("#lyrify-native-card .lyrify-line-item");
+    const card = document.getElementById("lyrify-native-card");
+    const linesContainer = card ? card.querySelector(".lyrify-lines-container") : null;
+    const cardLines = card ? card.querySelectorAll(".lyrify-line-item") : [];
     cardLines.forEach((el, idx) => {
+      el.classList.remove("fal-active", "fal-passed", "fal-inactive");
       if (idx === activeIdx) {
         el.classList.add("fal-active");
-        el.classList.remove("fal-inactive");
-        el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        if (linesContainer) {
+          const targetTop = Math.max(0, el.offsetTop - linesContainer.offsetTop - (linesContainer.clientHeight * 0.28));
+          linesContainer.scrollTo({ top: targetTop, behavior: "smooth" });
+        }
+      } else if (activeIdx >= 0 && idx < activeIdx) {
+        el.classList.add("fal-passed");
       } else {
-        el.classList.remove("fal-active");
         el.classList.add("fal-inactive");
       }
     });
 
-    const fullLines = document.querySelectorAll("#lyrify-full-view .lyrify-full-line");
+    const full = document.getElementById("lyrify-full-view");
+    const fullLines = full ? full.querySelectorAll(".lyrify-full-line") : [];
     fullLines.forEach((el, idx) => {
+      el.classList.remove("fal-active", "fal-passed", "fal-inactive");
       if (idx === activeIdx) {
         el.classList.add("fal-active");
-        el.classList.remove("fal-inactive");
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        const targetTop = Math.max(0, el.offsetTop - (full.clientHeight * 0.35));
+        full.scrollTo({ top: targetTop, behavior: "smooth" });
+      } else if (activeIdx >= 0 && idx < activeIdx) {
+        el.classList.add("fal-passed");
       } else {
-        el.classList.remove("fal-active");
         el.classList.add("fal-inactive");
       }
     });
   }
 
   let sidebarObserver = null;
+  let sidebarPlaceTimer = 0;
+  let isPlacingCard = false;
 
   function stopSidebarObserver() {
+    if (sidebarPlaceTimer) {
+      clearTimeout(sidebarPlaceTimer);
+      sidebarPlaceTimer = 0;
+    }
     if (sidebarObserver) {
       sidebarObserver.disconnect();
       sidebarObserver = null;
     }
   }
 
-  function findRightSidebarCards(rightSidebar) {
+  function isVerticalContainer(el) {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs.display === "flex" && cs.flexDirection && cs.flexDirection.startsWith("row")) {
+        return false;
+      }
+      if (cs.display === "inline-flex" || cs.display === "inline") {
+        return false;
+      }
+    } catch (e) {}
+    return true;
+  }
+
+  function findCardsTarget(rightSidebar) {
     if (!rightSidebar) return null;
 
-    // 0. If Spotify already rendered its own lyrics section or container, use it as anchor or container
-    const npvSection = rightSidebar.querySelector("[data-testid='lyrics-npv-section']")
-      || Array.from(rightSidebar.querySelectorAll("div")).find(d => {
-        const tid = d.getAttribute("data-testid") || "";
-        return tid.includes("lyrics") || tid.includes("npv");
-      });
+    const viewport = rightSidebar.querySelector("[data-overlayscrollbars-viewport]")
+      || rightSidebar.querySelector(".os-viewport")
+      || rightSidebar;
 
-    // 1. Locate track info card container (first major card containing track artwork / title / artist)
-    const trackCard = rightSidebar.querySelector("[data-testid='context-item-info-title']")?.closest("div")?.parentElement
-      || rightSidebar.querySelector("a[href^='/track/']")?.closest("div")?.parentElement
-      || rightSidebar.querySelector("img[src*='scdn.co']")?.closest("div")?.parentElement
-      || rightSidebar.firstElementChild;
+    // اگر خود اسپاتیفای بخش لایریک رسمی دارد، کارت جایگزین لازم نیست
+    const nativeNpvLyrics = viewport.querySelector("[data-testid='lyrics-npv-section']");
+    if (nativeNpvLyrics && nativeNpvLyrics.textContent && nativeNpvLyrics.textContent.trim().length > 20) {
+      return { hasNativeLyrics: true };
+    }
 
-    if (!trackCard || !trackCard.parentElement) return null;
+    // ۱. هدف دقیق کلاس کانتینر کارت‌های پایین در DOM فعلی اسپاتیفای
+    const cardsBox = viewport.querySelector(".YobB51jI5MqFtV09iBY1");
+    if (cardsBox && isVerticalContainer(cardsBox)) {
+      return {
+        container: cardsBox,
+        beforeEl: cardsBox.firstElementChild
+      };
+    }
 
-    const container = trackCard.parentElement;
-    return {
-      container: container,
-      trackCard: trackCard,
-      nextCard: trackCard.nextElementSibling
-    };
+    // ۲. والد مشترک ساختار عنوان (.D7OEPKy5xCQIi_jeGX1p) و کارت‌ها (.YobB51jI5MqFtV09iBY1)
+    const mainWrap = viewport.querySelector(".hBu1dzpHunsLI149874p");
+    if (mainWrap) {
+      const headerBlock = mainWrap.querySelector(".D7OEPKy5xCQIi_jeGX1p");
+      if (headerBlock && headerBlock.nextElementSibling && isVerticalContainer(headerBlock.nextElementSibling)) {
+        const nextBox = headerBlock.nextElementSibling;
+        return {
+          container: nextBox,
+          beforeEl: nextBox.firstElementChild
+        };
+      }
+      if (mainWrap.children.length >= 2 && isVerticalContainer(mainWrap.children[1])) {
+        return {
+          container: mainWrap.children[1],
+          beforeEl: mainWrap.children[1].firstElementChild
+        };
+      }
+      if (headerBlock && isVerticalContainer(mainWrap)) {
+        return {
+          container: mainWrap,
+          beforeEl: headerBlock.nextElementSibling
+        };
+      }
+    }
+
+    // ۳. روش پشتیبان ساختاری (بدون جستجوی تمام divها برای جلوگیری از کندی)
+    const anchor = Array.from(viewport.querySelectorAll("h2, h3, [data-testid]")).find(el => {
+      if (el.closest("#lyrify-native-card")) return false;
+      const tid = el.getAttribute("data-testid") || "";
+      if (tid.includes("about-the-artist") || tid.includes("credits") || tid.includes("merch") || tid.includes("related")) return true;
+      const t = (el.textContent || "").trim();
+      return t.startsWith("Related") || t.startsWith("About the artist") || t.startsWith("Credits")
+        || t.startsWith("Next in queue") || t.startsWith("On tour") || t.startsWith("Merch")
+        || t.startsWith("درباره") || t.startsWith("ویدیو") || t.startsWith("دست‌اندرکاران") || t.startsWith("بعدی در صف");
+    });
+
+    if (anchor) {
+      let curr = anchor;
+      while (curr && curr.parentElement && curr.parentElement !== viewport && curr.parentElement !== rightSidebar) {
+        const parent = curr.parentElement;
+        const hasTrackHeader = !!(parent.querySelector("[data-testid='context-item-info-title']") || parent.querySelector("a[href^='/track/']"));
+        if (!hasTrackHeader && parent.children.length >= 1 && isVerticalContainer(parent)) {
+          // تا بالاترین کانتینر کارت‌ها که هنوز شامل هدر بالایی نیست بالا برو
+          let topCardsContainer = parent;
+          while (topCardsContainer.parentElement &&
+                 topCardsContainer.parentElement !== viewport &&
+                 topCardsContainer.parentElement !== rightSidebar &&
+                 !topCardsContainer.parentElement.querySelector("[data-testid='context-item-info-title']") &&
+                 !topCardsContainer.parentElement.querySelector("a[href^='/track/']") &&
+                 isVerticalContainer(topCardsContainer.parentElement)) {
+            topCardsContainer = topCardsContainer.parentElement;
+          }
+          if (isVerticalContainer(topCardsContainer) && topCardsContainer !== viewport) {
+            return {
+              container: topCardsContainer,
+              beforeEl: topCardsContainer.firstElementChild
+            };
+          }
+        }
+        if (hasTrackHeader && parent.children.length >= 2 && isVerticalContainer(parent)) {
+          return {
+            container: parent,
+            beforeEl: curr
+          };
+        }
+        curr = parent;
+      }
+    }
+
+    return null;
   }
 
   function placeCardAfterArtwork(card, rightSidebar) {
-    if (!card || !rightSidebar) return;
+    if (!card || !rightSidebar || isPlacingCard) return;
 
-    const info = findRightSidebarCards(rightSidebar);
-    if (!info || !info.container || !info.trackCard) {
+    const target = findCardsTarget(rightSidebar);
+    if (!target) return;
+
+    if (target.hasNativeLyrics) {
+      if (card.parentElement) card.remove();
       return;
     }
 
-    const { container, trackCard, nextCard } = info;
+    const { container, beforeEl } = target;
+    if (!container) return;
 
-    // If card is already directly following trackCard inside container, nothing to do
-    if (card.parentElement === container && trackCard.nextElementSibling === card) {
-      return;
+    // اگر کارت همین الان دقیقاً در جای درستش است، هیچ تغییری در DOM نده
+    if (card.parentElement === container) {
+      if (!beforeEl || beforeEl === card || card.nextElementSibling === beforeEl) {
+        return;
+      }
     }
 
-    // Insert card immediately after trackCard
-    if (nextCard && nextCard.parentElement === container && nextCard !== trackCard && nextCard !== card) {
-      container.insertBefore(card, nextCard);
-    } else {
-      container.insertBefore(card, trackCard.nextElementSibling);
-    }
-
-    // Match margins seamlessly with container's flex gap
+    isPlacingCard = true;
     try {
+      if (beforeEl && beforeEl.parentElement === container && beforeEl !== card) {
+        container.insertBefore(card, beforeEl);
+      } else if (!container.contains(card)) {
+        container.prepend(card);
+      }
+
       const comp = window.getComputedStyle(container);
       const gapVal = parseFloat(comp.rowGap || comp.gap || "0");
-      if (gapVal > 0) {
-        card.style.setProperty("margin", "0", "important");
-      } else {
-        card.style.setProperty("margin", "0 0 16px 0", "important");
-      }
+      card.style.setProperty("margin", gapVal > 0 ? "0" : "0 0 16px 0", "important");
       card.style.setProperty("width", "100%", "important");
       card.style.setProperty("box-sizing", "border-box", "important");
       card.style.setProperty("border-radius", "8px", "important");
       card.style.setProperty("padding", "16px", "important");
-    } catch (e) {}
+    } catch (e) {
+    } finally {
+      isPlacingCard = false;
+    }
   }
 
   function observeSidebar(card, rightSidebar) {
     stopSidebarObserver();
-    sidebarObserver = new MutationObserver(() => {
-      placeCardAfterArtwork(card, rightSidebar);
+    sidebarObserver = new MutationObserver((mutations) => {
+      if (isPlacingCard) return;
+      // تغییرات داخل خود کارت لایریک را نادیده بگیر
+      let outsideChange = false;
+      for (let i = 0; i < mutations.length; i++) {
+        if (!card.contains(mutations[i].target)) {
+          outsideChange = true;
+          break;
+        }
+      }
+      if (!outsideChange) return;
+
+      // اگر کارت متصل و دقیقاً اولین کارت داخل کانتینر کارت‌هاست (یا بلافاصله بعد از هدر بالایی) نیازی به کار نیست
+      if (card.isConnected && card.parentElement) {
+        const p = card.parentElement;
+        if (p.classList.contains("YobB51jI5MqFtV09iBY1") && p.firstElementChild === card) {
+          return;
+        }
+        if (p.firstElementChild === card && !p.querySelector("[data-testid='context-item-info-title']")) {
+          return;
+        }
+      }
+
+      clearTimeout(sidebarPlaceTimer);
+      sidebarPlaceTimer = setTimeout(() => {
+        sidebarPlaceTimer = 0;
+        placeCardAfterArtwork(card, rightSidebar);
+      }, 200);
     });
     sidebarObserver.observe(rightSidebar, { childList: true, subtree: true });
   }
@@ -371,55 +522,112 @@
     if (full) full.remove();
   }
 
-  function preloadCoverColor() {
-    const imgEl = document.querySelector("aside img[src*='image'], aside img[src*='scdn.co'], aside img")
-      || document.querySelector("[data-testid='cover-art-image']")
-      || document.querySelector("[data-testid='now-playing-widget'] img")
-      || document.querySelector("img[src*='image']");
+  function readSpotifyNativeColors() {
+    const styled = document.querySelector("[style*='--lyrics-color-background']");
+    if (!styled) return null;
+    try {
+      const cs = window.getComputedStyle(styled);
+      const bg = cs.getPropertyValue("--lyrics-color-background").trim();
+      const inact = cs.getPropertyValue("--lyrics-color-inactive").trim();
+      const act = cs.getPropertyValue("--lyrics-color-active").trim();
+      const passed = cs.getPropertyValue("--lyrics-color-passed").trim();
+      if (bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent") {
+        return { cardColor: bg, inactiveColor: inact || "rgba(215,215,215,0.75)", activeColor: act || "#ffffff", passedColor: passed || "#ffffff" };
+      }
+    } catch (e) {}
+    return null;
+  }
 
+  function applyColorsToElements(card, fullView, colors) {
+    if (!colors) return;
+    if (card) {
+      card.style.setProperty("--lyrics-color-background", colors.cardColor);
+      card.style.setProperty("background", colors.cardColor, "important");
+      if (colors.inactiveColor) card.style.setProperty("--lyrics-color-inactive", colors.inactiveColor);
+      if (colors.activeColor) card.style.setProperty("--lyrics-color-active", colors.activeColor);
+      if (colors.passedColor) card.style.setProperty("--lyrics-color-passed", colors.passedColor);
+    }
+    if (fullView) {
+      if (colors.gradient) {
+        fullView.style.setProperty("background", colors.gradient, "important");
+      } else if (colors.cardColor) {
+        fullView.style.setProperty("background", colors.cardColor, "important");
+      }
+      if (colors.inactiveColor) fullView.style.setProperty("--lyrics-color-inactive", colors.inactiveColor);
+      if (colors.activeColor) fullView.style.setProperty("--lyrics-color-active", colors.activeColor);
+      if (colors.passedColor) fullView.style.setProperty("--lyrics-color-passed", colors.passedColor);
+    }
+  }
+
+  function findCoverImageEl() {
+    return document.querySelector("[data-testid='cover-art-image']")
+      || document.querySelector("[data-testid='now-playing-widget'] img[src*='scdn.co']")
+      || document.querySelector("aside img[src*='i.scdn.co/image/']")
+      || document.querySelector("aside img[src*='scdn.co']")
+      || document.querySelector("[data-testid='now-playing-widget'] img");
+  }
+
+  function preloadCoverColor() {
+    const nativeColors = readSpotifyNativeColors();
+    if (nativeColors) {
+      state.extractedCardColor = nativeColors.cardColor;
+      state.extractedInactiveColor = nativeColors.inactiveColor;
+      return;
+    }
+    const imgEl = findCoverImageEl();
     if (imgEl && imgEl.src) {
       sendMessage({ type: "extractCoverColor", imageUrl: imgEl.src }).then(res => {
         if (res && res.ok && res.result) {
           state.extractedCardColor = res.result.cardColor;
+          state.extractedInactiveColor = res.result.inactiveColor;
           state.extractedGradient = res.result.gradient;
           const card = document.getElementById("lyrify-native-card");
-          if (card) card.style.setProperty("background", state.extractedCardColor, "important");
           const full = document.getElementById("lyrify-full-view");
-          if (full) full.style.setProperty("background", state.extractedGradient, "important");
+          applyColorsToElements(card, full, {
+            cardColor: state.extractedCardColor,
+            inactiveColor: state.extractedInactiveColor,
+            gradient: state.extractedGradient
+          });
         }
       }).catch(() => {});
     }
   }
 
   async function applyCardDynamicColor(card, fullView) {
+    const nativeColors = readSpotifyNativeColors();
+    if (nativeColors) {
+      state.extractedCardColor = nativeColors.cardColor;
+      state.extractedInactiveColor = nativeColors.inactiveColor;
+    }
+
     if (state.extractedCardColor) {
-      if (card) card.style.setProperty("background", state.extractedCardColor, "important");
-      if (fullView) fullView.style.setProperty("background", state.extractedGradient, "important");
+      applyColorsToElements(card, fullView, {
+        cardColor: state.extractedCardColor,
+        inactiveColor: state.extractedInactiveColor,
+        gradient: state.extractedGradient
+      });
       return;
     }
 
-    const imgEl = document.querySelector("aside img[src*='image'], aside img[src*='scdn.co'], aside img")
-      || document.querySelector("[data-testid='cover-art-image']")
-      || document.querySelector("[data-testid='now-playing-widget'] img")
-      || document.querySelector("img[src*='image']");
-
+    const imgEl = findCoverImageEl();
     if (imgEl && imgEl.src) {
       try {
         const res = await sendMessage({ type: "extractCoverColor", imageUrl: imgEl.src });
         if (res && res.ok && res.result) {
           state.extractedCardColor = res.result.cardColor;
+          state.extractedInactiveColor = res.result.inactiveColor;
           state.extractedGradient = res.result.gradient;
-          if (card) card.style.setProperty("background", state.extractedCardColor, "important");
-          if (fullView) fullView.style.setProperty("background", state.extractedGradient, "important");
+          applyColorsToElements(card, fullView, res.result);
           return;
         }
       } catch (e) {}
     }
 
-    const fallbackColor = "#2a1515";
-    const fallbackGrad = "linear-gradient(180deg, #3d1b1b 0%, #0d0d0d 100%)";
-    if (card) card.style.setProperty("background", fallbackColor, "important");
-    if (fullView) fullView.style.setProperty("background", fallbackGrad, "important");
+    applyColorsToElements(card, fullView, {
+      cardColor: "rgba(55, 54, 31, 1)",
+      inactiveColor: "rgba(207, 207, 179, 1)",
+      gradient: "linear-gradient(180deg, rgb(66, 65, 37) 0%, rgb(30, 29, 17) 100%)"
+    });
   }
 
   function renderFallbackLyrics(items, lines) {
@@ -432,6 +640,12 @@
       || document.querySelector(".Root__right-sidebar");
 
     if (rightSidebar) {
+      const targetCheck = findCardsTarget(rightSidebar);
+      if (targetCheck && targetCheck.hasNativeLyrics) {
+        removeFallbackUI();
+        return;
+      }
+
       let card = document.getElementById("lyrify-native-card");
       if (!card) {
         card = document.createElement("div");
@@ -557,8 +771,10 @@
     state.forceOnce = false;
     state.fallbackItems = [];
     state.fallbackLines = [];
+    state.fallbackCheckedSig = "";
     state.lastActiveIdx = -1;
     state.extractedCardColor = null;
+    state.extractedInactiveColor = null;
     state.extractedGradient = null;
     preloadCoverColor();
     clearInjected();
@@ -581,16 +797,23 @@
     const real = texts.filter(isTranslatable);
 
     if (!els.length || real.length < 3) {
+      if (state.fallbackCheckedSig === state.nowSig) {
+        setStatus(state.map.size ? "done" : "idle");
+        return;
+      }
       if (++state.noLyricsTicks > 1) {
         const songInfo = readSongInfo();
         if (songInfo.title) {
+          state.fallbackCheckedSig = state.nowSig;
           try {
             state.noLyricsTicks = 0;
             const extRes = await sendMessage({ type: "fetchExternalLyrics", song: { title: songInfo.title, artist: songInfo.artist } });
-            if (extRes && extRes.ok && extRes.result && extRes.result.lines) {
+            if (extRes && extRes.ok && extRes.result && extRes.result.lines && extRes.result.lines.length) {
               const res = extRes.result;
               renderFallbackLyrics(res.items || [], res.lines);
-              scheduleGather(100);
+              if (res.lines.length >= 3) {
+                scheduleGather(150);
+              }
               return;
             }
           } catch (err) {}

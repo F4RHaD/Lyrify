@@ -141,15 +141,19 @@
 
 /* ---------------- کارت بومی لایریک در سایدبار راست (مشابه اسپاتیفای) ---------------- */
 #lyrify-native-card {
-  background: #242424;
+  --lyrics-color-active: rgba(255, 255, 255, 1);
+  --lyrics-color-inactive: rgba(215, 215, 215, 0.72);
+  --lyrics-color-passed: rgba(255, 255, 255, 0.92);
+  --lyrics-color-background: #242424;
+  background: var(--lyrics-color-background) !important;
   border-radius: 8px !important;
   padding: 16px !important;
   margin: 0 !important;
   width: 100% !important;
   max-width: 100% !important;
   box-sizing: border-box !important;
-  color: #ffffff !important;
-  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+  color: var(--lyrics-color-active) !important;
+  font-family: SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
   display: flex !important;
   flex-direction: column !important;
   position: relative !important;
@@ -178,7 +182,7 @@
 }
 
 #lyrify-native-card .lyrify-card-title {
-  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-family: SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
   font-size: 1rem !important;
   font-weight: 700 !important;
   color: #ffffff !important;
@@ -188,7 +192,7 @@
 #lyrify-native-card .lyrify-expand-btn {
   background: transparent !important;
   border: none !important;
-  color: rgba(255, 255, 255, 0.7) !important;
+  color: rgba(255, 255, 255, 0.75) !important;
   cursor: pointer !important;
   padding: 4px !important;
   border-radius: 50% !important;
@@ -200,11 +204,11 @@
 
 #lyrify-native-card .lyrify-expand-btn:hover {
   color: #ffffff !important;
-  transform: scale(1.15) !important;
+  transform: scale(1.12) !important;
 }
 
 #lyrify-native-card .lyrify-lines-container {
-  max-height: 250px !important;
+  max-height: 240px !important;
   overflow-x: hidden !important;
   overflow-y: hidden !important;
   position: relative !important;
@@ -214,12 +218,16 @@
   box-sizing: border-box !important;
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 84%, transparent 100%);
 }
 
 #lyrify-native-card.expanded .lyrify-lines-container {
-  max-height: 480px !important;
+  max-height: 460px !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 #lyrify-native-card .lyrify-show-more-btn {
@@ -228,7 +236,7 @@
   color: #000000 !important;
   border: none !important;
   border-radius: 9999px !important;
-  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, sans-serif !important;
+  font-family: SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, sans-serif !important;
   font-weight: 700 !important;
   font-size: 12px !important;
   padding: 6px 16px !important;
@@ -246,15 +254,15 @@
 
 /* خطوط لیریک و وضعیت سینک */
 .lyrify-line-item {
-  margin-bottom: 16px !important;
-  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+  margin-bottom: 14px !important;
+  font-family: SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
   font-size: 1.125rem !important;
   font-weight: 700 !important;
   line-height: 1.35 !important;
-  letter-spacing: -0.03em !important;
-  color: rgba(255, 255, 255, 0.75) !important;
-  opacity: 0.65 !important;
-  transition: opacity 0.25s ease, color 0.25s ease, transform 0.2s ease;
+  letter-spacing: -0.025em !important;
+  color: var(--lyrics-color-inactive) !important;
+  opacity: 1 !important;
+  transition: opacity 0.22s ease, color 0.22s ease !important;
   cursor: pointer;
   width: 100% !important;
   box-sizing: border-box !important;
@@ -264,35 +272,44 @@
 }
 
 .lyrify-line-item.fal-active {
+  color: var(--lyrics-color-active) !important;
   opacity: 1 !important;
-  color: #ffffff !important;
-  transform: translateX(3px) !important;
+}
+
+.lyrify-line-item.fal-passed {
+  color: var(--lyrics-color-passed) !important;
+  opacity: 0.92 !important;
 }
 
 .lyrify-line-item.fal-inactive {
-  opacity: 0.6 !important;
-  color: rgba(255, 255, 255, 0.72) !important;
-  transform: none !important;
+  color: var(--lyrics-color-inactive) !important;
+  opacity: 0.9 !important;
 }
 
 .lyrify-line-item .fal-translation {
   font-family: "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif !important;
-  font-size: 0.8rem !important;
+  font-size: 0.78rem !important;
   font-weight: 500 !important;
   line-height: 1.45 !important;
   margin-top: 4px !important;
   direction: rtl !important;
-  text-align: inherit !important;
-  opacity: 0.55 !important;
+  unicode-bidi: isolate !important;
+  text-align: left !important;
+  text-align: match-parent !important;
+  color: inherit !important;
+  opacity: 0.85 !important;
 }
 
 .lyrify-line-item.fal-active .fal-translation {
   opacity: 0.95 !important;
-  color: #ffffff !important;
+  color: var(--lyrics-color-active) !important;
 }
 
 /* ---------------- نمای تمام‌صفحه / بزرگ لایریک (مشابه عکس ۱) ---------------- */
 #lyrify-full-view {
+  --lyrics-color-active: rgba(255, 255, 255, 1);
+  --lyrics-color-inactive: rgba(215, 215, 215, 0.72);
+  --lyrics-color-passed: rgba(255, 255, 255, 0.85);
   position: fixed !important;
   top: 64px !important;
   left: 0 !important;
@@ -301,12 +318,13 @@
   z-index: 99999 !important;
   background: #121212;
   overflow-y: auto !important;
+  overflow-x: hidden !important;
   padding: 64px 48px !important;
   box-sizing: border-box !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: flex-start !important;
-  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-family: SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
   scroll-behavior: smooth !important;
 }
 
@@ -345,26 +363,33 @@
 }
 
 #lyrify-full-view .lyrify-full-line {
-  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
-  font-size: 2.25rem !important;
+  font-family: SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-size: 2.2rem !important;
   font-weight: 700 !important;
-  line-height: 1.3 !important;
+  line-height: 1.32 !important;
   letter-spacing: -0.035em !important;
-  margin-bottom: 26px !important;
-  color: rgba(255, 255, 255, 0.75) !important;
-  opacity: 0.55 !important;
-  transition: opacity 0.25s ease, color 0.25s ease !important;
+  margin-bottom: 24px !important;
+  width: 100% !important;
+  text-align: left !important;
+  color: var(--lyrics-color-inactive) !important;
+  opacity: 0.9 !important;
+  transition: opacity 0.22s ease, color 0.22s ease !important;
   cursor: pointer !important;
 }
 
 #lyrify-full-view .lyrify-full-line.fal-active {
   opacity: 1 !important;
-  color: #ffffff !important;
+  color: var(--lyrics-color-active) !important;
+}
+
+#lyrify-full-view .lyrify-full-line.fal-passed {
+  opacity: 0.88 !important;
+  color: var(--lyrics-color-passed) !important;
 }
 
 #lyrify-full-view .lyrify-full-line.fal-inactive {
-  opacity: 0.45 !important;
-  color: rgba(255, 255, 255, 0.7) !important;
+  opacity: 0.85 !important;
+  color: var(--lyrics-color-inactive) !important;
 }
 
 #lyrify-full-view .lyrify-full-line .fal-translation {
@@ -373,4 +398,9 @@
   font-weight: 400 !important;
   line-height: 1.5 !important;
   margin-top: 6px !important;
+  direction: rtl !important;
+  unicode-bidi: isolate !important;
+  text-align: left !important;
+  text-align: match-parent !important;
+  color: inherit !important;
 }

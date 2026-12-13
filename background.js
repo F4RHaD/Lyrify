@@ -561,40 +561,80 @@ async function extractCoverColor(imageUrl) {
     if (!res.ok) return null;
     const blob = await res.blob();
     const bitmap = await createImageBitmap(blob);
-    const canvas = new OffscreenCanvas(8, 8);
+    const canvas = new OffscreenCanvas(16, 16);
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(bitmap, 0, 0, 8, 8);
-    const imgData = ctx.getImageData(0, 0, 8, 8).data;
-    let totalR = 0, totalG = 0, totalB = 0, count = 0;
+    ctx.drawImage(bitmap, 0, 0, 16, 16);
+    const imgData = ctx.getImageData(0, 0, 16, 16).data;
+
+    let weightedR = 0, weightedG = 0, weightedB = 0, totalWeight = 0;
+    let fallbackR = 0, fallbackG = 0, fallbackB = 0, fallbackCount = 0;
+
     for (let i = 0; i < imgData.length; i += 4) {
       const r = imgData[i];
       const g = imgData[i + 1];
       const b = imgData[i + 2];
       const a = imgData[i + 3];
-      if (a > 128) {
-        totalR += r;
-        totalG += g;
-        totalB += b;
-        count++;
+      if (a < 128) continue;
+
+      fallbackR += r;
+      fallbackG += g;
+      fallbackB += b;
+      fallbackCount++;
+
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+      // Prefer saturated mid-tone pixels over pure black/white
+      if (lum > 0.08 && lum < 0.92) {
+        const weight = 0.25 + sat * 2.5;
+        weightedR += r * weight;
+        weightedG += g * weight;
+        weightedB += b * weight;
+        totalWeight += weight;
       }
     }
-    if (count > 0) {
-      const avgR = Math.floor(totalR / count);
-      const avgG = Math.floor(totalG / count);
-      const avgB = Math.floor(totalB / count);
-      const darkR = Math.max(20, Math.floor(avgR * 0.52));
-      const darkG = Math.max(20, Math.floor(avgG * 0.52));
-      const darkB = Math.max(20, Math.floor(avgB * 0.52));
-      const cardColor = `rgb(${darkR}, ${darkG}, ${darkB})`;
-      const fullTopR = Math.max(30, Math.floor(avgR * 0.65));
-      const fullTopG = Math.max(30, Math.floor(avgG * 0.65));
-      const fullTopB = Math.max(30, Math.floor(avgB * 0.65));
-      const fullBotR = Math.max(18, Math.floor(avgR * 0.35));
-      const fullBotG = Math.max(18, Math.floor(avgG * 0.35));
-      const fullBotB = Math.max(18, Math.floor(avgB * 0.35));
-      const gradient = `linear-gradient(180deg, rgb(${fullTopR}, ${fullTopG}, ${fullTopB}) 0%, rgb(${fullBotR}, ${fullBotG}, ${fullBotB}) 100%)`;
-      return { cardColor, gradient };
+
+    let baseR, baseG, baseB;
+    if (totalWeight > 0) {
+      baseR = weightedR / totalWeight;
+      baseG = weightedG / totalWeight;
+      baseB = weightedB / totalWeight;
+    } else if (fallbackCount > 0) {
+      baseR = fallbackR / fallbackCount;
+      baseG = fallbackG / fallbackCount;
+      baseB = fallbackB / fallbackCount;
+    } else {
+      return null;
     }
+
+    // Normalize target luminance for dark card background (~0.18 relative brightness for high contrast with white text)
+    const lum = Math.max(1, 0.299 * baseR + 0.587 * baseG + 0.114 * baseB);
+    const targetCardLum = 56; // e.g. rgb(55, 54, 31) has lum ~ 52
+    const scale = Math.min(1.4, Math.max(0.28, targetCardLum / lum));
+
+    const cardR = Math.min(140, Math.max(24, Math.round(baseR * scale)));
+    const cardG = Math.min(140, Math.max(24, Math.round(baseG * scale)));
+    const cardB = Math.min(140, Math.max(24, Math.round(baseB * scale)));
+    const cardColor = `rgba(${cardR}, ${cardG}, ${cardB}, 1)`;
+
+    // Tinted inactive color matching Spotify's --lyrics-color-inactive (blend hue ~75% toward white)
+    const inactR = Math.min(245, Math.round(cardR + (255 - cardR) * 0.72));
+    const inactG = Math.min(245, Math.round(cardG + (255 - cardG) * 0.72));
+    const inactB = Math.min(245, Math.round(cardB + (255 - cardB) * 0.72));
+    const inactiveColor = `rgba(${inactR}, ${inactG}, ${inactB}, 1)`;
+
+    // Fullscreen background gradient matching card color
+    const fullTopR = Math.min(165, Math.max(30, Math.round(cardR * 1.18)));
+    const fullTopG = Math.min(165, Math.max(30, Math.round(cardG * 1.18)));
+    const fullTopB = Math.min(165, Math.max(30, Math.round(cardB * 1.18)));
+    const fullBotR = Math.max(16, Math.round(cardR * 0.55));
+    const fullBotG = Math.max(16, Math.round(cardG * 0.55));
+    const fullBotB = Math.max(16, Math.round(cardB * 0.55));
+    const gradient = `linear-gradient(180deg, rgb(${fullTopR}, ${fullTopG}, ${fullTopB}) 0%, rgb(${fullBotR}, ${fullBotG}, ${fullBotB}) 100%)`;
+
+    return { cardColor, inactiveColor, gradient };
   } catch (e) {}
   return null;
 }
