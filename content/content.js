@@ -266,12 +266,12 @@
               const lines = extRes.result.lines;
               let container = document.querySelector("[data-testid='lyrics-container']") || document.querySelector("main [data-testid^='lyrics']");
               if (!container) {
-                const panel = document.querySelector("[data-testid='fullscreen-lyric']") || document.querySelector("div[data-testid*='lyrics']") || document.querySelector("main");
-                if (panel) {
+                const mainArea = document.querySelector("[data-testid='main-view']") || document.querySelector("main") || document.body;
+                if (mainArea) {
                   container = document.createElement("div");
                   container.setAttribute("data-testid", "lyrics-container");
-                  container.style.cssText = "display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: 100%; max-width: 800px; margin: 0 auto; padding: 48px 24px; box-sizing: border-box;";
-                  panel.appendChild(container);
+                  container.style.cssText = "display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: 100%; max-width: 800px; margin: 0 auto; padding: 64px 32px; box-sizing: border-box; background: rgba(18,18,18,0.85); border-radius: 16px; margin-top: 24px;";
+                  mainArea.prepend(container);
                 }
               }
               if (container) {
