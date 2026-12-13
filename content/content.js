@@ -149,11 +149,18 @@
     } catch (e) { /* background در دسترس نیست */ }
   }
 
+  function getOriginalText(el) {
+    if (!el) return "";
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll(".fal-translation").forEach((n) => n.remove());
+    return normText(clone.textContent);
+  }
+
   /* ---------------- تزریق ترجمه زیر خط اصلی ---------------- */
 
   function injectOne(el) {
     if (!el) return;
-    const text = normText(el.textContent);
+    const text = getOriginalText(el);
     const h = text ? hashStr(text) : "";
     const existing = el.querySelector(":scope > .fal-translation");
     if (el.dataset.faText === h && existing) return; // همین خط قبلاً تزریق شده
@@ -245,7 +252,7 @@
     if (Date.now() < state.errorUntil) { setStatus("error"); return; }
 
     const els = lyricEls();
-    const texts = els.map((el) => normText(el.textContent));
+    const texts = els.map(getOriginalText);
     const real = texts.filter(isTranslatable);
 
     if (!els.length || real.length < 3) {
