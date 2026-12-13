@@ -523,6 +523,17 @@ async function fetchWithTimeout(url, ms) {
   }
 }
 
+function cleanTrackTitle(t) {
+  return (t || "")
+    .replace(/\s*[\[(](?:feat\.?|ft\.?|with|remaster(?:ed)?|live|deluxe|bonus|explicit|radio edit|version|single)[^\])]*[\])]/gi, "")
+    .replace(/\s+-\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|live|single|radio|acoustic|demo|mix|edit|version).*$/i, "")
+    .trim();
+}
+
+function primaryArtist(a) {
+  return (a || "").split(/\s*[,&×]\s*|\s+(?:feat\.?|ft\.?|with)\s+/i)[0].trim();
+}
+
 async function fetchLyricsFromProviders(song, settings) {
   const title = (song && song.title) || "";
   const artist = (song && song.artist) || "";
@@ -531,6 +542,12 @@ async function fetchLyricsFromProviders(song, settings) {
   const cacheKey = normalizeMatch(artist) + "|" + normalizeMatch(title);
   if (lyricsMemCache.has(cacheKey)) {
     return lyricsMemCache.get(cacheKey);
+  }
+
+  function cacheHit(out) {
+    if (lyricsMemCache.size > 80) lyricsMemCache.delete(lyricsMemCache.keys().next().value);
+    lyricsMemCache.set(cacheKey, out);
+    return out;
   }
 
   if (settings.lrclibEnabled !== false) {
@@ -543,26 +560,31 @@ async function fetchLyricsFromProviders(song, settings) {
         if (lrc) {
           const parsed = parseLrc(lrc);
           if (parsed && parsed.lines.length > 0) {
-            const out = { source: "lrclib", isSynced: !!data.syncedLyrics, items: parsed.items, lines: parsed.lines };
-            if (lyricsMemCache.size > 80) lyricsMemCache.delete(lyricsMemCache.keys().next().value);
-            lyricsMemCache.set(cacheKey, out);
-            return out;
+            return cacheHit({ source: "lrclib", isSynced: !!data.syncedLyrics, items: parsed.items, lines: parsed.lines });
           }
         }
       }
-      url = `https://lrclib.net/api/search?q=${encodeURIComponent(title + " " + artist)}`;
-      res = await fetchWithTimeout(url, 8000);
-      if (res.ok) {
-        let list = await res.json();
-        let best = pickBestLrclibMatch(list, title, artist);
-        if (best) {
-          let lrc = best.syncedLyrics || best.plainLyrics;
-          const parsed = parseLrc(lrc);
-          if (parsed && parsed.lines.length > 0) {
-            const out = { source: "lrclib", isSynced: !!best.syncedLyrics, items: parsed.items, lines: parsed.lines };
-            if (lyricsMemCache.size > 80) lyricsMemCache.delete(lyricsMemCache.keys().next().value);
-            lyricsMemCache.set(cacheKey, out);
-            return out;
+
+      const queries = [];
+      queries.push({ q: (title + " " + artist).trim(), t: title, a: artist });
+      const cleanT = cleanTrackTitle(title);
+      const cleanA = primaryArtist(artist);
+      if ((cleanT && cleanT !== title) || (cleanA && cleanA !== artist)) {
+        queries.push({ q: ((cleanT || title) + " " + (cleanA || artist)).trim(), t: cleanT || title, a: cleanA || artist });
+      }
+
+      for (const qObj of queries) {
+        url = `https://lrclib.net/api/search?q=${encodeURIComponent(qObj.q)}`;
+        res = await fetchWithTimeout(url, 8000);
+        if (res.ok) {
+          let list = await res.json();
+          let best = pickBestLrclibMatch(list, qObj.t, qObj.a);
+          if (best) {
+            let lrc = best.syncedLyrics || best.plainLyrics;
+            const parsed = parseLrc(lrc);
+            if (parsed && parsed.lines.length > 0) {
+              return cacheHit({ source: "lrclib", isSynced: !!best.syncedLyrics, items: parsed.items, lines: parsed.lines });
+            }
           }
         }
       }

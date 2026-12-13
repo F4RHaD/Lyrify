@@ -14,36 +14,75 @@
 
   const LINE_SEL = "div[data-testid='lyrics-line']";
   const TITLE_SELS = [
+    "[data-testid='now-playing-widget'] a[data-testid='context-item-info-title']",
+    "[data-testid='now-playing-widget'] [data-testid='context-item-info-title']",
     "[data-testid='context-item-info-title']",
     "a[data-testid='now-playing-track-link']",
     "[data-testid='track-info-name'] a",
     "[data-testid^='now-playing-widget'] a[href^='/track/']",
-    "a[href^='/track/']"
+    "aside[aria-label='Now playing view'] a[href^='/track/']"
   ];
   const ARTIST_SELS = [
+    "[data-testid='now-playing-widget'] [data-testid='context-item-info-artist']",
     "[data-testid='context-item-info-artist']",
     "[data-testid='context-item-info-subtitle']",
     "[data-testid='track-info-artists'] a",
     "[data-testid^='now-playing-widget'][data-testid$='-byline']",
-    "a[href^='/artist/']"
+    "[data-testid^='now-playing-widget'] a[href^='/artist/']",
+    "aside[aria-label='Now playing view'] a[href^='/artist/']"
   ];
-  const TRACKLINK_SEL = "a[data-testid='now-playing-track-link'], [data-testid='track-info-name'] a, a[href^='/track/']";
+  const TRACKLINK_SELS = [
+    "a[data-testid='now-playing-track-link']",
+    "[data-testid='now-playing-widget'] a[href^='/track/']",
+    "[data-testid='context-item-info-title'] a[href^='/track/']",
+    "a[data-testid='context-item-info-title'][href^='/track/']",
+    "[data-testid='track-info-name'] a",
+    "aside[aria-label='Now playing view'] a[href^='/track/']"
+  ];
+
+  function queryFirst(sels, root) {
+    const scope = root || document;
+    for (const sel of sels) {
+      const el = scope.querySelector(sel);
+      if (el) return el;
+    }
+    return null;
+  }
+
+  function readCleanText(el) {
+    if (!el) return "";
+    // اگر اسپاتیفای برای انیمیشن اسکرول متن را در aria-hidden="true" تکرار کرده باشد، فقط نسخهٔ اصلی را بخوان
+    const hidden = el.querySelectorAll("[aria-hidden='true']");
+    if (hidden.length > 0 && el.cloneNode) {
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll("[aria-hidden='true']").forEach((n) => n.remove());
+      const cleaned = normText(clone.textContent);
+      if (cleaned) return cleaned;
+    }
+    return normText(el.textContent);
+  }
 
   function readSongInfo() {
     let trackId = "";
     let title = "";
     let artist = "";
 
-    const trackLinkEl = document.querySelector(TRACKLINK_SEL);
+    const trackLinkEl = queryFirst(TRACKLINK_SELS);
     if (trackLinkEl) {
       const href = trackLinkEl.getAttribute("href") || "";
       const m = href.match(/\/track\/([A-Za-z0-9]+)/);
       if (m) trackId = m[1];
-      if (trackLinkEl.textContent) title = normText(trackLinkEl.textContent);
+      title = readCleanText(trackLinkEl);
     }
 
-    if (!title) title = readFirstText(TITLE_SELS);
-    if (!artist) artist = readFirstText(ARTIST_SELS);
+    if (!title) {
+      const tEl = queryFirst(TITLE_SELS);
+      if (tEl) title = readCleanText(tEl);
+    }
+    if (!artist) {
+      const aEl = queryFirst(ARTIST_SELS);
+      if (aEl) artist = readCleanText(aEl);
+    }
 
     // Fallback: aria-label on now-playing widgets (e.g. "Now playing: Title by Artist")
     if (!title || !artist) {
@@ -117,7 +156,7 @@
   }
 
   function readTrackId() {
-    const a = document.querySelector(TRACKLINK_SEL);
+    const a = queryFirst(TRACKLINK_SELS);
     if (!a) return "";
     const m = (a.getAttribute("href") || "").match(/\/track\/([A-Za-z0-9]+)/);
     return m ? m[1] : "";
@@ -224,10 +263,46 @@
 
   /* ---------------- چرخهٔ ترک: تشخیص تغییر آهنگ ---------------- */
 
+  function findRightSidebar() {
+    const exact = document.querySelector("aside[aria-label='Now playing view']")
+      || document.querySelector("[data-testid='NPV_Panel_OpenDiv']")
+      || document.querySelector("[data-testid='right-sidebar']");
+    if (exact) return exact;
+
+    const asides = Array.from(document.querySelectorAll("aside"));
+    for (let i = asides.length - 1; i >= 0; i--) {
+      const el = asides[i];
+      if (el.querySelector("nav, [data-testid='rootlist-container'], [aria-label*='Your Library'], [aria-label*='کتابخانه']")) {
+        continue;
+      }
+      if (el.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image'], .YobB51jI5MqFtV09iBY1, .hBu1dzpHunsLI149874p, a[href^='/track/']")) {
+        return el;
+      }
+    }
+    return document.querySelector(".Root__right-sidebar");
+  }
+
+  function hasRealNativeLyrics(root) {
+    const scope = root || document;
+    if (scope.querySelectorAll(LINE_SEL).length >= 3) return true;
+    const sec = scope.querySelector("[data-testid='lyrics-npv-section']");
+    if (!sec) return false;
+    if (sec.querySelectorAll("[data-testid='lyrics-line'], [data-testid='fullscreen-lyric']").length >= 3) {
+      return true;
+    }
+    const txt = normText(sec.textContent || "");
+    if (!txt) return false;
+    if (/couldn.?t load|couldn.?t find|don.?t have|don.?t know|still working|no lyrics|unavailable|نتوانست|در دسترس نیست|موجود نیست|نداریم|پیدا نشد/i.test(txt)) {
+      return false;
+    }
+    const pCount = sec.querySelectorAll("p, button, [role='button']").length;
+    return pCount >= 3 && txt.length > 60;
+  }
+
   function pollNowPlaying() {
     // اگر سایدبار راست بعداً باز شد و لایریک جایگزین آماده بود، کارت را بساز
     if (state.fallbackLines && state.fallbackLines.length && !document.getElementById("lyrify-native-card")) {
-      const rs = document.querySelector("aside[aria-label='Now playing view'], [data-testid='right-sidebar'], aside, .Root__right-sidebar");
+      const rs = findRightSidebar();
       if (rs) renderFallbackLyrics(state.fallbackItems, state.fallbackLines);
     }
     const info = readSongInfo();
@@ -358,9 +433,8 @@
       || rightSidebar.querySelector(".os-viewport")
       || rightSidebar;
 
-    // اگر خود اسپاتیفای بخش لایریک رسمی دارد، کارت جایگزین لازم نیست
-    const nativeNpvLyrics = viewport.querySelector("[data-testid='lyrics-npv-section']");
-    if (nativeNpvLyrics && nativeNpvLyrics.textContent && nativeNpvLyrics.textContent.trim().length > 20) {
+    // اگر خود اسپاتیفای واقعاً خطوط لایریک رسمی را در بخش NPV نمایش می‌دهد، کارت جایگزین لازم نیست
+    if (hasRealNativeLyrics(viewport)) {
       return { hasNativeLyrics: true };
     }
 
@@ -443,9 +517,12 @@
     }
 
     // ۴. روش پشتیبان کاملاً ساختاری (بدون وابستگی به اسم کلاس‌های تصادفی و حتی بدون وجود کارت‌های پایینی)
-    const contentRoot = Array.from(viewport.children).find(ch =>
+    let contentRoot = Array.from(viewport.children).find(ch =>
       ch.tagName === "DIV" && !ch.className.includes("os-scrollbar") && isVerticalContainer(ch)
     );
+    while (contentRoot && contentRoot.children.length === 1 && contentRoot.firstElementChild.tagName === "DIV" && isVerticalContainer(contentRoot.firstElementChild)) {
+      contentRoot = contentRoot.firstElementChild;
+    }
     if (contentRoot) {
       const headerEl = contentRoot.querySelector("[data-testid='context-item-info-title']") || contentRoot.querySelector("a[href^='/track/']");
       if (headerEl) {
@@ -691,10 +768,7 @@
     state.fallbackItems = items;
     state.fallbackLines = lines;
 
-    const rightSidebar = document.querySelector("aside[aria-label='Now playing view']")
-      || document.querySelector("[data-testid='right-sidebar']")
-      || document.querySelector("aside")
-      || document.querySelector(".Root__right-sidebar");
+    const rightSidebar = findRightSidebar();
 
     if (rightSidebar) {
       const targetCheck = findCardsTarget(rightSidebar);
@@ -859,36 +933,38 @@
     const real = texts.filter(isTranslatable);
 
     if (!els.length || real.length < 3) {
-      const nativeNpv = document.querySelector("[data-testid='lyrics-npv-section']");
-      if (nativeNpv && nativeNpv.textContent && nativeNpv.textContent.trim().length > 20) {
+      if (hasRealNativeLyrics(document)) {
         removeFallbackUI();
         return;
       }
-      if (state.fallbackCheckedSig === state.nowSig) {
+      const songInfo = readSongInfo();
+      const checkKey = (songInfo.trackId || "") + "|" + (songInfo.title || "") + "|" + (songInfo.artist || "");
+      if (songInfo.title && state.fallbackCheckedSig === checkKey) {
         setStatus(state.map.size ? "done" : "idle");
         return;
       }
-      if (++state.noLyricsTicks > 1) {
-        const songInfo = readSongInfo();
+      if (++state.noLyricsTicks >= 1) {
         if (songInfo.title) {
-          state.fallbackCheckedSig = state.nowSig;
           try {
             state.noLyricsTicks = 0;
             const extRes = await sendMessage({ type: "fetchExternalLyrics", song: { title: songInfo.title, artist: songInfo.artist } });
-            if (extRes && extRes.ok && extRes.result && extRes.result.lines && extRes.result.lines.length) {
-              const res = extRes.result;
-              renderFallbackLyrics(res.items || [], res.lines);
-              if (res.lines.length >= 3) {
-                scheduleGather(150);
+            if (extRes && extRes.ok) {
+              state.fallbackCheckedSig = checkKey;
+              if (extRes.result && extRes.result.lines && extRes.result.lines.length) {
+                const res = extRes.result;
+                renderFallbackLyrics(res.items || [], res.lines);
+                if (res.lines.length >= 3) {
+                  scheduleGather(150);
+                }
+                return;
               }
-              return;
             }
           } catch (err) {}
         }
         setStatus(state.map.size ? "done" : "idle");
         return;
       }
-      scheduleGather(1000);
+      scheduleGather(900);
       return;
     }
     state.noLyricsTicks = 0;
@@ -1029,6 +1105,7 @@
     if (msg.type === "retranslate") {
       state.errorUntil = 0;
       state.lastReqKey = "";
+      state.fallbackCheckedSig = "";
       state.status = "idle";
       state.noLyricsTicks = 0;
       state.forceOnce = true; // حتی اگر فارسی/عربی تشخیص داده شود، ترجمه کن
@@ -1056,7 +1133,7 @@
     setInterval(pollNowPlaying, 900);
     restoreObserver.observe(document.body, { childList: true, subtree: true });
     pollNowPlaying();
-    scheduleGather(2000);
+    if (!state.nowSig) scheduleGather(1500);
 
     try {
       api.storage.onChanged.addListener((changes, area) => {
