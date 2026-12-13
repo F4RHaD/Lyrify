@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Lyrify",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "ترجمهٔ شاعرانهٔ متن آهنگ‌ها به فارسی، دقیقاً زیر خط اصلی، داخل پنل لایریک اسپاتیفای — با مدل‌های زبانی آنلاین و کش هوشمند",
   "author": "TaraneYab",
   "permissions": [

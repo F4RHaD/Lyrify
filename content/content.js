@@ -256,8 +256,40 @@
     const real = texts.filter(isTranslatable);
 
     if (!els.length || real.length < 3) {
-      // هنوز رندر کامل نشده یا آهنگ لایریک ندارد؛ بعد از چند بار رها کن
-      if (++state.noLyricsTicks > 40) { setStatus(state.map.size ? "done" : "idle"); return; }
+      if (++state.noLyricsTicks > 12) {
+        const songInfo = readSongInfo();
+        if (songInfo.title) {
+          try {
+            state.noLyricsTicks = 0;
+            const extRes = await sendMessage({ type: "fetchExternalLyrics", song: { title: songInfo.title, artist: songInfo.artist } });
+            if (extRes && extRes.ok && extRes.result && extRes.result.lines) {
+              const lines = extRes.result.lines;
+              let container = document.querySelector("[data-testid='lyrics-container']") || document.querySelector("main [data-testid^='lyrics']");
+              if (!container) {
+                const panel = document.querySelector("[data-testid='fullscreen-lyric']") || document.querySelector("div[data-testid*='lyrics']");
+                if (panel) {
+                  container = document.createElement("div");
+                  container.setAttribute("data-testid", "lyrics-container");
+                  panel.appendChild(container);
+                }
+              }
+              if (container && container.querySelectorAll(LINE_SEL).length === 0) {
+                container.innerHTML = "";
+                lines.forEach(text => {
+                  const lineEl = document.createElement("div");
+                  lineEl.setAttribute("data-testid", "lyrics-line");
+                  lineEl.textContent = text;
+                  container.appendChild(lineEl);
+                });
+                scheduleGather(200);
+                return;
+              }
+            }
+          } catch (err) {}
+        }
+        setStatus(state.map.size ? "done" : "idle");
+        return;
+      }
       scheduleGather(2500);
       return;
     }

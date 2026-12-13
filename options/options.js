@@ -71,7 +71,10 @@ function readForm() {
     targetLang: $("targetLang").value,
     style: styleEl ? styleEl.value : "poetic",
     cacheEnabled: $("cacheEnabled").checked,
-    cacheMax: Math.max(20, Math.min(5000, parseInt($("cacheMax").value, 10) || 400))
+    cacheMax: Math.max(20, Math.min(5000, parseInt($("cacheMax").value, 10) || 400)),
+    lrclibEnabled: $("lrclibEnabled").checked,
+    appleMusicEnabled: $("appleMusicEnabled").checked,
+    youtubeMusicEnabled: $("youtubeMusicEnabled").checked
   };
 }
 
@@ -103,6 +106,9 @@ function applySettingsToForm() {
   if (styleEl) styleEl.checked = true;
   $("cacheEnabled").checked = settings.cacheEnabled !== false;
   $("cacheMax").value = settings.cacheMax || 400;
+  $("lrclibEnabled").checked = settings.lrclibEnabled !== false;
+  $("appleMusicEnabled").checked = settings.appleMusicEnabled !== false;
+  $("youtubeMusicEnabled").checked = settings.youtubeMusicEnabled !== false;
   onProviderChange(); // کلید و مدل را از نقشهٔ همین پرووایدر پر می‌کند
 }
 
@@ -156,7 +162,7 @@ async function init() {
   applySettingsToForm();
   refreshCacheStats();
 
-  ["provider", "apiKey", "model", "baseUrl", "targetLang", "cacheEnabled", "cacheMax"].forEach((id) => {
+  ["provider", "apiKey", "model", "baseUrl", "targetLang", "cacheEnabled", "cacheMax", "lrclibEnabled", "appleMusicEnabled", "youtubeMusicEnabled"].forEach((id) => {
     $(id).addEventListener("input", () => { if (id === "provider") onProviderChange(); debounceSave(); });
     $(id).addEventListener("change", () => { if (id === "provider") onProviderChange(); debounceSave(); });
   });

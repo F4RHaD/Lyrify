@@ -460,6 +460,46 @@ async function translateTrack(song, lines) {
   return p;
 }
 
+async function fetchLyricsFromProviders(song, settings) {
+  const title = song.title;
+  const artist = song.artist;
+  if (!title) return null;
+
+  if (settings.lrclibEnabled !== false) {
+    try {
+      let url = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(artist || "")}&track_name=${encodeURIComponent(title)}`;
+      let res = await fetch(url);
+      if (res.ok) {
+        let data = await res.json();
+        let lrc = data.syncedLyrics || data.plainLyrics;
+        if (lrc) {
+          let lines = lrc.split("\n")
+            .map(l => l.replace(/\[\d{2}:\d{2}\.\d{2,3}\]/g, "").trim())
+            .filter(l => l.length > 0 && !l.startsWith("["));
+          if (lines.length > 0) return { source: "lrclib", lines };
+        }
+      }
+      url = `https://lrclib.net/api/search?q=${encodeURIComponent(title + " " + (artist || ""))}`;
+      res = await fetch(url);
+      if (res.ok) {
+        let list = await res.json();
+        if (Array.isArray(list) && list.length > 0) {
+          let best = list.find(item => item.syncedLyrics || item.plainLyrics);
+          if (best) {
+            let lrc = best.syncedLyrics || best.plainLyrics;
+            let lines = lrc.split("\n")
+              .map(l => l.replace(/\[\d{2}:\d{2}\.\d{2,3}\]/g, "").trim())
+              .filter(l => l.length > 0 && !l.startsWith("["));
+            if (lines.length > 0) return { source: "lrclib", lines };
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  return null;
+}
+
 /* ---------------- ابزارهای تنظیمات ---------------- */
 
 async function fetchModels() {
@@ -518,6 +558,12 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "models":
           sendResponse({ ok: true, models: await fetchModels() });
           break;
+        case "fetchExternalLyrics": {
+          const settings = await getSettings();
+          const res = await fetchLyricsFromProviders(msg.song, settings);
+          sendResponse({ ok: true, result: res });
+          break;
+        }
         case "test":
           sendResponse({ ok: true, lines: await runTest() });
           break;
