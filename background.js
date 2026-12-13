@@ -460,6 +460,30 @@ async function translateTrack(song, lines) {
   return p;
 }
 
+function parseLrc(lrcText) {
+  if (!lrcText) return null;
+  const rawLines = lrcText.split("\n");
+  const items = [];
+  const lines = [];
+  for (let raw of rawLines) {
+    raw = raw.trim();
+    if (!raw) continue;
+    const m = raw.match(/^\[(\d{1,2}):(\d{2}(?:\.\d{1,3})?)\]\s*(.*)$/);
+    if (m) {
+      const time = parseInt(m[1], 10) * 60 + parseFloat(m[2]);
+      const text = m[3].trim();
+      if (text) {
+        items.push({ time, text });
+        lines.push(text);
+      }
+    } else if (!raw.startsWith("[")) {
+      items.push({ time: -1, text: raw });
+      lines.push(raw);
+    }
+  }
+  return { items, lines };
+}
+
 async function fetchLyricsFromProviders(song, settings) {
   const title = song.title;
   const artist = song.artist;
@@ -473,10 +497,10 @@ async function fetchLyricsFromProviders(song, settings) {
         let data = await res.json();
         let lrc = data.syncedLyrics || data.plainLyrics;
         if (lrc) {
-          let lines = lrc.split("\n")
-            .map(l => l.replace(/\[\d{2}:\d{2}\.\d{2,3}\]/g, "").trim())
-            .filter(l => l.length > 0 && !l.startsWith("["));
-          if (lines.length > 0) return { source: "lrclib", lines };
+          const parsed = parseLrc(lrc);
+          if (parsed && parsed.lines.length > 0) {
+            return { source: "lrclib", isSynced: !!data.syncedLyrics, items: parsed.items, lines: parsed.lines };
+          }
         }
       }
       url = `https://lrclib.net/api/search?q=${encodeURIComponent(title + " " + (artist || ""))}`;
@@ -487,10 +511,10 @@ async function fetchLyricsFromProviders(song, settings) {
           let best = list.find(item => item.syncedLyrics || item.plainLyrics);
           if (best) {
             let lrc = best.syncedLyrics || best.plainLyrics;
-            let lines = lrc.split("\n")
-              .map(l => l.replace(/\[\d{2}:\d{2}\.\d{2,3}\]/g, "").trim())
-              .filter(l => l.length > 0 && !l.startsWith("["));
-            if (lines.length > 0) return { source: "lrclib", lines };
+            const parsed = parseLrc(lrc);
+            if (parsed && parsed.lines.length > 0) {
+              return { source: "lrclib", isSynced: !!best.syncedLyrics, items: parsed.items, lines: parsed.lines };
+            }
           }
         }
       }

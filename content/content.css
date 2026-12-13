@@ -138,3 +138,194 @@
 }
 
 
+
+/* ---------------- کارت بومی لایریک در سایدبار راست (مشابه اسپاتیفای) ---------------- */
+#lyrify-native-card {
+  background: #242424;
+  border-radius: 8px;
+  padding: 16px;
+  margin: 16px 0;
+  box-sizing: border-box;
+  color: #fff;
+  font-family: Spotify Circular, CircularSp, "Vazirmatn", -apple-system, BlinkMacSystemFont, sans-serif;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+#lyrify-native-card .lyrify-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+#lyrify-native-card .lyrify-card-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+#lyrify-native-card .lyrify-expand-btn {
+  background: transparent;
+  border: none;
+  color: #b3b3b3;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+#lyrify-native-card .lyrify-expand-btn:hover {
+  color: #ffffff;
+  transform: scale(1.15);
+}
+
+#lyrify-native-card .lyrify-lines-container {
+  max-height: 220px;
+  overflow-y: hidden;
+  position: relative;
+  transition: max-height 0.3s ease;
+  scroll-behavior: smooth;
+}
+
+#lyrify-native-card.expanded .lyrify-lines-container {
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+#lyrify-native-card .lyrify-show-more-btn {
+  align-self: flex-end;
+  background: #ffffff;
+  color: #000000;
+  border: none;
+  border-radius: 9999px;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 6px 16px;
+  margin-top: 14px;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+#lyrify-native-card .lyrify-show-more-btn:hover {
+  transform: scale(1.04);
+  background: #f0f0f0;
+}
+
+/* خطوط لیریک و وضعیت سینک */
+.lyrify-line-item {
+  margin-bottom: 16px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #ffffff;
+  transition: opacity 0.25s ease, color 0.25s ease, transform 0.25s ease;
+  cursor: pointer;
+}
+
+.lyrify-line-item.fal-active {
+  opacity: 1 !important;
+  color: #ffffff !important;
+  transform: translateX(4px);
+}
+
+.lyrify-line-item.fal-inactive {
+  opacity: 0.5;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.lyrify-line-item.fal-active .fal-translation {
+  opacity: 0.95;
+  color: #ffffff;
+}
+
+.lyrify-line-item.fal-inactive .fal-translation {
+  opacity: 0.55;
+}
+
+/* ---------------- نمای تمام‌صفحه / بزرگ لایریک (مشابه عکس ۱) ---------------- */
+#lyrify-full-view {
+  position: fixed;
+  top: 64px;
+  left: 0;
+  right: 0;
+  bottom: 90px;
+  z-index: 99999;
+  background: #000000;
+  overflow-y: auto;
+  padding: 64px 48px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  font-family: Spotify Circular, CircularSp, "Vazirmatn", -apple-system, BlinkMacSystemFont, sans-serif;
+  scroll-behavior: smooth;
+}
+
+#lyrify-full-view .lyrify-full-inner {
+  width: 100%;
+  max-width: 900px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+#lyrify-full-view .lyrify-close-btn {
+  position: fixed;
+  top: 80px;
+  right: 36px;
+  background: rgba(30, 30, 30, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.2s, transform 0.2s;
+  z-index: 100000;
+}
+
+#lyrify-full-view .lyrify-close-btn:hover {
+  background: rgba(60, 60, 60, 0.95);
+  transform: scale(1.08);
+}
+
+#lyrify-full-view .lyrify-full-line {
+  font-size: 2.1rem;
+  font-weight: 700;
+  line-height: 1.3;
+  margin-bottom: 28px;
+  color: #ffffff;
+  transition: opacity 0.25s ease, color 0.25s ease;
+  cursor: pointer;
+}
+
+#lyrify-full-view .lyrify-full-line.fal-active {
+  opacity: 1 !important;
+  color: #ffffff !important;
+}
+
+#lyrify-full-view .lyrify-full-line.fal-inactive {
+  opacity: 0.45;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+#lyrify-full-view .lyrify-full-line .fal-translation {
+  font-size: 0.6em;
+  font-weight: 400;
+  line-height: 1.5;
+  margin-top: 6px;
+}
