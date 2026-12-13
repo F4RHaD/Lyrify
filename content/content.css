@@ -151,8 +151,19 @@
   display: flex;
   flex-direction: column;
   position: relative;
-  overflow: hidden;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  transition: background-color 0.4s ease;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+#lyrify-native-card::-webkit-scrollbar,
+#lyrify-native-card *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 #lyrify-native-card .lyrify-card-header {
@@ -189,15 +200,21 @@
 
 #lyrify-native-card .lyrify-lines-container {
   max-height: 220px;
-  overflow-y: hidden;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
   position: relative;
   transition: max-height 0.3s ease;
   scroll-behavior: smooth;
+  width: 100%;
+  box-sizing: border-box;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
 }
 
 #lyrify-native-card.expanded .lyrify-lines-container {
   max-height: 480px;
-  overflow-y: auto;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
 }
 
 #lyrify-native-card .lyrify-show-more-btn {
@@ -228,6 +245,11 @@
   color: #ffffff;
   transition: opacity 0.25s ease, color 0.25s ease, transform 0.25s ease;
   cursor: pointer;
+  width: 100%;
+  box-sizing: border-box;
+  white-space: normal !important;
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
 }
 
 .lyrify-line-item.fal-active {

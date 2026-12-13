@@ -289,6 +289,101 @@
     if (full) full.remove();
   }
 
+  function findInsertionTarget(rightSidebar) {
+    const host = rightSidebar.querySelector("[data-overlayscrollbars-viewport]")
+      || rightSidebar.querySelector(".os-viewport")
+      || rightSidebar;
+
+    // Look for the track link / artwork element inside right sidebar
+    const artwork = rightSidebar.querySelector("img[src*='image'], img[src*='scdn.co'], img")
+      || rightSidebar.querySelector("a[href^='/track/']")
+      || rightSidebar.querySelector("[data-testid='context-item-info-title']");
+
+    if (artwork) {
+      let item = artwork;
+      while (item && item.parentElement && item.parentElement !== host && item.parentElement !== rightSidebar) {
+        item = item.parentElement;
+      }
+      if (item && item.parentElement) {
+        return { parent: item.parentElement, before: item.nextElementSibling };
+      }
+    }
+
+    const children = Array.from(host.children);
+    if (children.length >= 2) {
+      return { parent: host, before: children[1].nextElementSibling || null };
+    }
+    return { parent: host, before: null };
+  }
+
+  function applyCardDynamicColor(card, fullView) {
+    let spotifyColor = null;
+    const elementsToCheck = [
+      document.querySelector("aside[aria-label='Now playing view']"),
+      document.querySelector("[data-testid='right-sidebar']"),
+      document.querySelector("[data-testid='main-view']"),
+      document.querySelector(".main-view-container"),
+      document.documentElement,
+      document.body
+    ];
+
+    for (const el of elementsToCheck) {
+      if (!el) continue;
+      const cs = getComputedStyle(el);
+      const val = cs.getPropertyValue("--background-base") 
+        || cs.getPropertyValue("--lyrics-color-background")
+        || cs.getPropertyValue("--lyrics-color");
+      if (val && val.trim() && val.trim() !== "#121212" && val.trim() !== "rgb(18, 18, 18)") {
+        spotifyColor = val.trim();
+        break;
+      }
+    }
+
+    const imgEl = document.querySelector("aside img[src*='scdn.co'], aside img")
+      || document.querySelector("[data-testid='now-playing-widget'] img")
+      || document.querySelector("img[src*='image']");
+
+    if (imgEl && imgEl.src) {
+      try {
+        const img = new Image();
+        img.crossOrigin = "Anonymous";
+        img.src = imgEl.src;
+        img.onload = () => {
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1;
+            canvas.height = 1;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, 1, 1);
+            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+            if (r || g || b) {
+              const factor = 0.58;
+              const darkR = Math.floor(r * factor);
+              const darkG = Math.floor(g * factor);
+              const darkB = Math.floor(b * factor);
+              const colorStr = `rgb(${darkR}, ${darkG}, ${darkB})`;
+              if (card) card.style.backgroundColor = colorStr;
+              if (fullView) fullView.style.background = `linear-gradient(180deg, ${colorStr} 0%, #000000 100%)`;
+              return;
+            }
+          } catch (e) {}
+          applyFallbackColor();
+        };
+        img.onerror = applyFallbackColor;
+      } catch (e) {
+        applyFallbackColor();
+      }
+    } else {
+      applyFallbackColor();
+    }
+
+    function applyFallbackColor() {
+      const finalColor = spotifyColor || "#242424";
+      if (card) card.style.backgroundColor = finalColor;
+      if (fullView) fullView.style.background = spotifyColor ? `linear-gradient(180deg, ${spotifyColor} 0%, #000000 100%)` : "#000000";
+    }
+  }
+
   function renderFallbackLyrics(items, lines) {
     state.fallbackItems = items;
     state.fallbackLines = lines;
@@ -333,14 +428,15 @@
         });
         card.appendChild(showMoreBtn);
 
-        const host = rightSidebar.querySelector("[data-overlayscrollbars-viewport]") || rightSidebar.querySelector(".os-viewport") || rightSidebar;
-        const widget = host.querySelector("[data-testid='now-playing-widget']") || host.firstElementChild;
-        if (widget && widget.nextSibling) {
-          host.insertBefore(card, widget.nextSibling);
-        } else {
-          host.appendChild(card);
+        const target = findInsertionTarget(rightSidebar);
+        if (target && target.before) {
+          target.parent.insertBefore(card, target.before);
+        } else if (target && target.parent) {
+          target.parent.appendChild(card);
         }
       }
+
+      applyCardDynamicColor(card, null);
 
       const linesContainer = card.querySelector(".lyrify-lines-container");
       linesContainer.innerHTML = "";
@@ -372,6 +468,8 @@
     `;
     document.body.appendChild(full);
     full.querySelector(".lyrify-close-btn").addEventListener("click", () => full.remove());
+
+    applyCardDynamicColor(null, full);
 
     const inner = full.querySelector(".lyrify-full-inner");
     lines.forEach((txt, idx) => {
