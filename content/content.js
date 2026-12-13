@@ -282,106 +282,113 @@
     });
   }
 
+  let sidebarObserver = null;
+
+  function stopSidebarObserver() {
+    if (sidebarObserver) {
+      sidebarObserver.disconnect();
+      sidebarObserver = null;
+    }
+  }
+
+  function placeCardAfterArtwork(card, rightSidebar) {
+    if (!card || !rightSidebar) return;
+
+    // Find the album artwork image inside the right sidebar
+    const artworkImg = rightSidebar.querySelector("img[src*='image'], img[src*='scdn.co'], img")
+      || rightSidebar.querySelector("a[href^='/track/']");
+
+    if (!artworkImg) {
+      if (rightSidebar.firstElementChild && rightSidebar.firstElementChild.nextElementSibling) {
+        rightSidebar.insertBefore(card, rightSidebar.firstElementChild.nextElementSibling);
+      } else {
+        rightSidebar.appendChild(card);
+      }
+      return;
+    }
+
+    // Find the scroll host inside the right sidebar
+    let host = rightSidebar.querySelector("[data-overlayscrollbars-viewport]")
+      || rightSidebar.querySelector(".os-viewport")
+      || Array.from(rightSidebar.querySelectorAll("div")).find(d => d.children.length >= 2 && d.contains(artworkImg))
+      || rightSidebar;
+
+    // Walk up from artworkImg to find the immediate child of host
+    let trackCard = artworkImg;
+    while (trackCard && trackCard.parentElement && trackCard.parentElement !== host && trackCard.parentElement !== rightSidebar) {
+      trackCard = trackCard.parentElement;
+    }
+
+    if (trackCard && trackCard.parentElement) {
+      if (trackCard.nextElementSibling !== card) {
+        trackCard.parentElement.insertBefore(card, trackCard.nextElementSibling);
+      }
+      return;
+    }
+
+    // Secondary fallback: search for following sections ("Related", "About", "Credits")
+    const followingSection = Array.from(rightSidebar.querySelectorAll("h2, h3, div, section")).find(el => {
+      const t = (el.textContent || "").trim();
+      return (t.startsWith("Related") || t.startsWith("About the artist") || t.startsWith("Credits") || t.startsWith("Next in queue") || t.startsWith("درباره") || t.startsWith("ویدیو")) && !el.closest("#lyrify-native-card");
+    });
+
+    if (followingSection) {
+      let topSect = followingSection;
+      while (topSect && topSect.parentElement && topSect.parentElement !== host && topSect.parentElement !== rightSidebar && topSect.parentElement.children.length < 2) {
+        topSect = topSect.parentElement;
+      }
+      if (topSect && topSect.parentElement) {
+        topSect.parentElement.insertBefore(card, topSect);
+        return;
+      }
+    }
+  }
+
+  function observeSidebar(card, rightSidebar) {
+    stopSidebarObserver();
+    sidebarObserver = new MutationObserver(() => {
+      placeCardAfterArtwork(card, rightSidebar);
+    });
+    sidebarObserver.observe(rightSidebar, { childList: true, subtree: true });
+  }
+
   function removeFallbackUI() {
+    stopSidebarObserver();
     const card = document.getElementById("lyrify-native-card");
     if (card) card.remove();
     const full = document.getElementById("lyrify-full-view");
     if (full) full.remove();
   }
 
-  function findInsertionTarget(rightSidebar) {
-    const host = rightSidebar.querySelector("[data-overlayscrollbars-viewport]")
-      || rightSidebar.querySelector(".os-viewport")
-      || rightSidebar;
-
-    // Look for the track link / artwork element inside right sidebar
-    const artwork = rightSidebar.querySelector("img[src*='image'], img[src*='scdn.co'], img")
-      || rightSidebar.querySelector("a[href^='/track/']")
-      || rightSidebar.querySelector("[data-testid='context-item-info-title']");
-
-    if (artwork) {
-      let item = artwork;
-      while (item && item.parentElement && item.parentElement !== host && item.parentElement !== rightSidebar) {
-        item = item.parentElement;
-      }
-      if (item && item.parentElement) {
-        return { parent: item.parentElement, before: item.nextElementSibling };
-      }
+  async function applyCardDynamicColor(card, fullView) {
+    if (state.extractedCardColor) {
+      if (card) card.style.setProperty("background", state.extractedCardColor, "important");
+      if (fullView) fullView.style.setProperty("background", state.extractedGradient, "important");
+      return;
     }
 
-    const children = Array.from(host.children);
-    if (children.length >= 2) {
-      return { parent: host, before: children[1].nextElementSibling || null };
-    }
-    return { parent: host, before: null };
-  }
-
-  function applyCardDynamicColor(card, fullView) {
-    let spotifyColor = null;
-    const elementsToCheck = [
-      document.querySelector("aside[aria-label='Now playing view']"),
-      document.querySelector("[data-testid='right-sidebar']"),
-      document.querySelector("[data-testid='main-view']"),
-      document.querySelector(".main-view-container"),
-      document.documentElement,
-      document.body
-    ];
-
-    for (const el of elementsToCheck) {
-      if (!el) continue;
-      const cs = getComputedStyle(el);
-      const val = cs.getPropertyValue("--background-base") 
-        || cs.getPropertyValue("--lyrics-color-background")
-        || cs.getPropertyValue("--lyrics-color");
-      if (val && val.trim() && val.trim() !== "#121212" && val.trim() !== "rgb(18, 18, 18)") {
-        spotifyColor = val.trim();
-        break;
-      }
-    }
-
-    const imgEl = document.querySelector("aside img[src*='scdn.co'], aside img")
+    const imgEl = document.querySelector("aside img[src*='image'], aside img[src*='scdn.co'], aside img")
+      || document.querySelector("[data-testid='cover-art-image']")
       || document.querySelector("[data-testid='now-playing-widget'] img")
       || document.querySelector("img[src*='image']");
 
     if (imgEl && imgEl.src) {
       try {
-        const img = new Image();
-        img.crossOrigin = "Anonymous";
-        img.src = imgEl.src;
-        img.onload = () => {
-          try {
-            const canvas = document.createElement("canvas");
-            canvas.width = 1;
-            canvas.height = 1;
-            const ctx = canvas.getContext("2d");
-            ctx.drawImage(img, 0, 0, 1, 1);
-            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-            if (r || g || b) {
-              const factor = 0.58;
-              const darkR = Math.floor(r * factor);
-              const darkG = Math.floor(g * factor);
-              const darkB = Math.floor(b * factor);
-              const colorStr = `rgb(${darkR}, ${darkG}, ${darkB})`;
-              if (card) card.style.backgroundColor = colorStr;
-              if (fullView) fullView.style.background = `linear-gradient(180deg, ${colorStr} 0%, #000000 100%)`;
-              return;
-            }
-          } catch (e) {}
-          applyFallbackColor();
-        };
-        img.onerror = applyFallbackColor;
-      } catch (e) {
-        applyFallbackColor();
-      }
-    } else {
-      applyFallbackColor();
+        const res = await sendMessage({ type: "extractCoverColor", imageUrl: imgEl.src });
+        if (res && res.ok && res.result) {
+          state.extractedCardColor = res.result.cardColor;
+          state.extractedGradient = res.result.gradient;
+          if (card) card.style.setProperty("background", state.extractedCardColor, "important");
+          if (fullView) fullView.style.setProperty("background", state.extractedGradient, "important");
+          return;
+        }
+      } catch (e) {}
     }
 
-    function applyFallbackColor() {
-      const finalColor = spotifyColor || "#242424";
-      if (card) card.style.backgroundColor = finalColor;
-      if (fullView) fullView.style.background = spotifyColor ? `linear-gradient(180deg, ${spotifyColor} 0%, #000000 100%)` : "#000000";
-    }
+    const fallbackColor = "#2a1515";
+    const fallbackGrad = "linear-gradient(180deg, #3d1b1b 0%, #0d0d0d 100%)";
+    if (card) card.style.setProperty("background", fallbackColor, "important");
+    if (fullView) fullView.style.setProperty("background", fallbackGrad, "important");
   }
 
   function renderFallbackLyrics(items, lines) {
@@ -428,12 +435,10 @@
         });
         card.appendChild(showMoreBtn);
 
-        const target = findInsertionTarget(rightSidebar);
-        if (target && target.before) {
-          target.parent.insertBefore(card, target.before);
-        } else if (target && target.parent) {
-          target.parent.appendChild(card);
-        }
+        placeCardAfterArtwork(card, rightSidebar);
+        observeSidebar(card, rightSidebar);
+      } else {
+        placeCardAfterArtwork(card, rightSidebar);
       }
 
       applyCardDynamicColor(card, null);
@@ -506,6 +511,7 @@
 
   function onSongChange() {
     stopSync();
+    stopSidebarObserver();
     removeFallbackUI();
     if (state.inflightSong) {
       try { sendMessage({ type: "abort", song: state.inflightSong }).catch(() => {}); } catch (e) {}
@@ -521,6 +527,8 @@
     state.fallbackItems = [];
     state.fallbackLines = [];
     state.lastActiveIdx = -1;
+    state.extractedCardColor = null;
+    state.extractedGradient = null;
     clearInjected();
     setStatus("idle");
     scheduleGather(800);

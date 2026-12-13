@@ -555,6 +555,44 @@ async function runTest() {
   return parsed.lines;
 }
 
+async function extractCoverColor(imageUrl) {
+  try {
+    const res = await fetch(imageUrl);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const bitmap = await createImageBitmap(blob);
+    const canvas = new OffscreenCanvas(8, 8);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0, 8, 8);
+    const imgData = ctx.getImageData(0, 0, 8, 8).data;
+    let totalR = 0, totalG = 0, totalB = 0, count = 0;
+    for (let i = 0; i < imgData.length; i += 4) {
+      const r = imgData[i];
+      const g = imgData[i + 1];
+      const b = imgData[i + 2];
+      const a = imgData[i + 3];
+      if (a > 128) {
+        totalR += r;
+        totalG += g;
+        totalB += b;
+        count++;
+      }
+    }
+    if (count > 0) {
+      const avgR = Math.floor(totalR / count);
+      const avgG = Math.floor(totalG / count);
+      const avgB = Math.floor(totalB / count);
+      const darkR = Math.max(20, Math.floor(avgR * 0.52));
+      const darkG = Math.max(20, Math.floor(avgG * 0.52));
+      const darkB = Math.max(20, Math.floor(avgB * 0.52));
+      const cardColor = `rgb(${darkR}, ${darkG}, ${darkB})`;
+      const gradient = `linear-gradient(180deg, rgb(${Math.max(30, Math.floor(avgR * 0.7))}, ${Math.max(30, Math.floor(avgG * 0.7))}, ${Math.max(30, Math.floor(avgB * 0.7))}) 0%, #0d0d0d 100%)`;
+      return { cardColor, gradient };
+    }
+  } catch (e) {}
+  return null;
+}
+
 /* ---------------- مسیریاب پیام‌ها ---------------- */
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -568,6 +606,11 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case "abort": {
           sendResponse({ ok: true, aborted: abortSong(msg.song || {}) });
+          break;
+        }
+        case "extractCoverColor": {
+          const res = await extractCoverColor(msg.imageUrl);
+          sendResponse({ ok: true, result: res });
           break;
         }
         case "settings":
