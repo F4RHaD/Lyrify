@@ -31,7 +31,7 @@ jobs:
       - name: Create release and upload asset
         uses: softprops/action-gh-release@v2
         with:
-          name: "ترانه‌یاب v${{ github.ref_name }}"
+          name: "ترانه‌یاب ${{ github.ref_name }}"
           body: |
             بیلد آمادهٔ نصب: فایل zip پیوست را دانلود و مطابق README نصب کن.
 
