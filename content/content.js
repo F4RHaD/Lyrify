@@ -291,57 +291,169 @@
     }
   }
 
+  function findRightSidebarCards(rightSidebar) {
+    if (!rightSidebar) return null;
+
+    // 1. Locate track element (artwork img or track link) in the right sidebar
+    const trackEl = rightSidebar.querySelector("a[href^='/track/']")
+      || rightSidebar.querySelector("img[src*='image'], img[src*='scdn.co'], img");
+    if (!trackEl) return null;
+
+    // 2. Locate any subsequent sections/cards (Related videos, About the artist, Credits, Next in queue)
+    const sections = Array.from(rightSidebar.querySelectorAll("h2, h3, [data-testid*='card'], [data-testid*='artist'], section, div")).filter(el => {
+      if (el.closest("#lyrify-native-card") || el.closest("#lyrify-full-view")) return false;
+      const t = (el.textContent || "").trim();
+      const tid = (el.getAttribute("data-testid") || "");
+      return tid.includes("about-the-artist") ||
+             tid.includes("credits") ||
+             tid.includes("merch") ||
+             t.startsWith("Related") ||
+             t.startsWith("About the artist") ||
+             t.startsWith("Credits") ||
+             t.startsWith("Next in queue") ||
+             t.startsWith("On tour") ||
+             t.startsWith("Merch") ||
+             t.startsWith("درباره") ||
+             t.startsWith("ویدیو") ||
+             t.startsWith("دست‌اندرکاران") ||
+             t.startsWith("بعدی در صف");
+    });
+
+    if (sections.length > 0) {
+      const firstSection = sections[0];
+
+      // Collect all ancestors of trackEl up to rightSidebar
+      const trackAncestors = [];
+      let cur = trackEl;
+      while (cur && cur !== rightSidebar) {
+        trackAncestors.push(cur);
+        cur = cur.parentElement;
+      }
+
+      // Walk up from firstSection to find the Lowest Common Ancestor (LCA) with trackEl
+      let lca = null;
+      let sectChild = null;
+      let sCur = firstSection;
+      while (sCur && sCur !== rightSidebar) {
+        const idx = trackAncestors.indexOf(sCur);
+        if (idx !== -1) {
+          lca = sCur;
+          break;
+        }
+        sectChild = sCur;
+        sCur = sCur.parentElement;
+      }
+
+      if (lca && lca !== rightSidebar) {
+        // Direct child of lca that contains trackEl is trackCard
+        let trackCard = trackEl;
+        while (trackCard && trackCard.parentElement !== lca) {
+          trackCard = trackCard.parentElement;
+        }
+
+        // Direct child of lca that contains firstSection is nextCard
+        let nextCard = sectChild;
+        if (!nextCard || nextCard.parentElement !== lca) {
+          nextCard = firstSection;
+          while (nextCard && nextCard.parentElement !== lca) {
+            nextCard = nextCard.parentElement;
+          }
+        }
+
+        if (trackCard && trackCard.parentElement === lca) {
+          return {
+            container: lca,
+            trackCard: trackCard,
+            nextCard: (nextCard && nextCard !== trackCard) ? nextCard : trackCard.nextElementSibling
+          };
+        }
+      }
+    }
+
+    // Fallback: If no subsequent sections exist yet, look for .os-content
+    const osContent = rightSidebar.querySelector(".os-content");
+    if (osContent && osContent.contains(trackEl)) {
+      let trackCard = trackEl;
+      while (trackCard && trackCard.parentElement !== osContent) {
+        trackCard = trackCard.parentElement;
+      }
+      return {
+        container: osContent,
+        trackCard: trackCard,
+        nextCard: trackCard.nextElementSibling
+      };
+    }
+
+    // Fallback: check for [data-overlayscrollbars-viewport] or .os-viewport
+    const viewport = rightSidebar.querySelector("[data-overlayscrollbars-viewport], .os-viewport");
+    if (viewport && viewport.contains(trackEl)) {
+      let container = viewport;
+      if (viewport.firstElementChild && viewport.firstElementChild.contains(trackEl) && viewport.children.length === 1) {
+        container = viewport.firstElementChild;
+      }
+      let trackCard = trackEl;
+      while (trackCard && trackCard.parentElement !== container) {
+        trackCard = trackCard.parentElement;
+      }
+      return {
+        container: container,
+        trackCard: trackCard,
+        nextCard: trackCard.nextElementSibling
+      };
+    }
+
+    // Last resort: walk up from trackEl until finding a container with multiple children
+    let walk = trackEl;
+    while (walk && walk.parentElement && walk.parentElement !== rightSidebar) {
+      if (walk.parentElement.children.length >= 2 && !walk.parentElement.closest("a, button")) {
+        return {
+          container: walk.parentElement,
+          trackCard: walk,
+          nextCard: walk.nextElementSibling
+        };
+      }
+      walk = walk.parentElement;
+    }
+
+    return null;
+  }
+
   function placeCardAfterArtwork(card, rightSidebar) {
     if (!card || !rightSidebar) return;
 
-    // Find the album artwork image inside the right sidebar
-    const artworkImg = rightSidebar.querySelector("img[src*='image'], img[src*='scdn.co'], img")
-      || rightSidebar.querySelector("a[href^='/track/']");
+    const info = findRightSidebarCards(rightSidebar);
+    if (!info || !info.container || !info.trackCard) {
+      return;
+    }
 
-    if (!artworkImg) {
-      if (rightSidebar.firstElementChild && rightSidebar.firstElementChild.nextElementSibling) {
-        rightSidebar.insertBefore(card, rightSidebar.firstElementChild.nextElementSibling);
+    const { container, trackCard, nextCard } = info;
+
+    // If card is already directly following trackCard inside container, nothing to do
+    if (card.parentElement === container && trackCard.nextElementSibling === card) {
+      return;
+    }
+
+    // Insert card immediately after trackCard
+    if (nextCard && nextCard.parentElement === container && nextCard !== trackCard && nextCard !== card) {
+      container.insertBefore(card, nextCard);
+    } else {
+      container.insertBefore(card, trackCard.nextElementSibling);
+    }
+
+    // Match margins seamlessly with container's flex gap
+    try {
+      const comp = window.getComputedStyle(container);
+      const gapVal = parseFloat(comp.rowGap || comp.gap || "0");
+      if (gapVal > 0) {
+        card.style.setProperty("margin", "0", "important");
       } else {
-        rightSidebar.appendChild(card);
+        card.style.setProperty("margin", "0 0 16px 0", "important");
       }
-      return;
-    }
-
-    // Find the scroll host inside the right sidebar
-    let host = rightSidebar.querySelector("[data-overlayscrollbars-viewport]")
-      || rightSidebar.querySelector(".os-viewport")
-      || Array.from(rightSidebar.querySelectorAll("div")).find(d => d.children.length >= 2 && d.contains(artworkImg))
-      || rightSidebar;
-
-    // Walk up from artworkImg to find the immediate child of host
-    let trackCard = artworkImg;
-    while (trackCard && trackCard.parentElement && trackCard.parentElement !== host && trackCard.parentElement !== rightSidebar) {
-      trackCard = trackCard.parentElement;
-    }
-
-    if (trackCard && trackCard.parentElement) {
-      if (trackCard.nextElementSibling !== card) {
-        trackCard.parentElement.insertBefore(card, trackCard.nextElementSibling);
-      }
-      return;
-    }
-
-    // Secondary fallback: search for following sections ("Related", "About", "Credits")
-    const followingSection = Array.from(rightSidebar.querySelectorAll("h2, h3, div, section")).find(el => {
-      const t = (el.textContent || "").trim();
-      return (t.startsWith("Related") || t.startsWith("About the artist") || t.startsWith("Credits") || t.startsWith("Next in queue") || t.startsWith("درباره") || t.startsWith("ویدیو")) && !el.closest("#lyrify-native-card");
-    });
-
-    if (followingSection) {
-      let topSect = followingSection;
-      while (topSect && topSect.parentElement && topSect.parentElement !== host && topSect.parentElement !== rightSidebar && topSect.parentElement.children.length < 2) {
-        topSect = topSect.parentElement;
-      }
-      if (topSect && topSect.parentElement) {
-        topSect.parentElement.insertBefore(card, topSect);
-        return;
-      }
-    }
+      card.style.setProperty("width", "100%", "important");
+      card.style.setProperty("box-sizing", "border-box", "important");
+      card.style.setProperty("border-radius", "8px", "important");
+      card.style.setProperty("padding", "16px", "important");
+    } catch (e) {}
   }
 
   function observeSidebar(card, rightSidebar) {
@@ -358,6 +470,26 @@
     if (card) card.remove();
     const full = document.getElementById("lyrify-full-view");
     if (full) full.remove();
+  }
+
+  function preloadCoverColor() {
+    const imgEl = document.querySelector("aside img[src*='image'], aside img[src*='scdn.co'], aside img")
+      || document.querySelector("[data-testid='cover-art-image']")
+      || document.querySelector("[data-testid='now-playing-widget'] img")
+      || document.querySelector("img[src*='image']");
+
+    if (imgEl && imgEl.src) {
+      sendMessage({ type: "extractCoverColor", imageUrl: imgEl.src }).then(res => {
+        if (res && res.ok && res.result) {
+          state.extractedCardColor = res.result.cardColor;
+          state.extractedGradient = res.result.gradient;
+          const card = document.getElementById("lyrify-native-card");
+          if (card) card.style.setProperty("background", state.extractedCardColor, "important");
+          const full = document.getElementById("lyrify-full-view");
+          if (full) full.style.setProperty("background", state.extractedGradient, "important");
+        }
+      }).catch(() => {});
+    }
   }
 
   async function applyCardDynamicColor(card, fullView) {
@@ -529,6 +661,7 @@
     state.lastActiveIdx = -1;
     state.extractedCardColor = null;
     state.extractedGradient = null;
+    preloadCoverColor();
     clearInjected();
     setStatus("idle");
     scheduleGather(800);

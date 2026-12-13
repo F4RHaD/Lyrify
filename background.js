@@ -586,7 +586,13 @@ async function extractCoverColor(imageUrl) {
       const darkG = Math.max(20, Math.floor(avgG * 0.52));
       const darkB = Math.max(20, Math.floor(avgB * 0.52));
       const cardColor = `rgb(${darkR}, ${darkG}, ${darkB})`;
-      const gradient = `linear-gradient(180deg, rgb(${Math.max(30, Math.floor(avgR * 0.7))}, ${Math.max(30, Math.floor(avgG * 0.7))}, ${Math.max(30, Math.floor(avgB * 0.7))}) 0%, #0d0d0d 100%)`;
+      const fullTopR = Math.max(30, Math.floor(avgR * 0.65));
+      const fullTopG = Math.max(30, Math.floor(avgG * 0.65));
+      const fullTopB = Math.max(30, Math.floor(avgB * 0.65));
+      const fullBotR = Math.max(18, Math.floor(avgR * 0.35));
+      const fullBotG = Math.max(18, Math.floor(avgG * 0.35));
+      const fullBotB = Math.max(18, Math.floor(avgB * 0.35));
+      const gradient = `linear-gradient(180deg, rgb(${fullTopR}, ${fullTopG}, ${fullTopB}) 0%, rgb(${fullBotR}, ${fullBotG}, ${fullBotB}) 100%)`;
       return { cardColor, gradient };
     }
   } catch (e) {}

@@ -142,18 +142,20 @@
 /* ---------------- کارت بومی لایریک در سایدبار راست (مشابه اسپاتیفای) ---------------- */
 #lyrify-native-card {
   background: #242424;
-  border-radius: 8px;
-  padding: 16px;
-  margin: 16px 0;
-  box-sizing: border-box;
-  color: #fff;
-  font-family: Spotify Circular, CircularSp, "Vazirmatn", -apple-system, BlinkMacSystemFont, sans-serif;
-  display: flex;
-  flex-direction: column;
-  position: relative;
+  border-radius: 8px !important;
+  padding: 16px !important;
+  margin: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  color: #ffffff !important;
+  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+  display: flex !important;
+  flex-direction: column !important;
+  position: relative !important;
   overflow-x: hidden !important;
   overflow-y: hidden !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  box-shadow: none !important;
   transition: background-color 0.4s ease;
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
@@ -167,86 +169,95 @@
 }
 
 #lyrify-native-card .lyrify-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 14px;
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  margin-bottom: 12px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
 }
 
 #lyrify-native-card .lyrify-card-title {
-  font-size: 1rem;
-  font-weight: 700;
-  color: #ffffff;
-  letter-spacing: -0.02em;
+  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-size: 1rem !important;
+  font-weight: 700 !important;
+  color: #ffffff !important;
+  letter-spacing: -0.02em !important;
 }
 
 #lyrify-native-card .lyrify-expand-btn {
-  background: transparent;
-  border: none;
-  color: #b3b3b3;
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: transparent !important;
+  border: none !important;
+  color: rgba(255, 255, 255, 0.7) !important;
+  cursor: pointer !important;
+  padding: 4px !important;
+  border-radius: 50% !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   transition: color 0.15s ease, transform 0.15s ease;
 }
 
 #lyrify-native-card .lyrify-expand-btn:hover {
-  color: #ffffff;
-  transform: scale(1.15);
+  color: #ffffff !important;
+  transform: scale(1.15) !important;
 }
 
 #lyrify-native-card .lyrify-lines-container {
-  max-height: 220px;
+  max-height: 250px !important;
   overflow-x: hidden !important;
   overflow-y: hidden !important;
-  position: relative;
+  position: relative !important;
   transition: max-height 0.3s ease;
   scroll-behavior: smooth;
-  width: 100%;
-  box-sizing: border-box;
+  width: 100% !important;
+  box-sizing: border-box !important;
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
 }
 
 #lyrify-native-card.expanded .lyrify-lines-container {
-  max-height: 480px;
+  max-height: 480px !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
 }
 
 #lyrify-native-card .lyrify-show-more-btn {
-  align-self: flex-end;
-  background: #ffffff;
-  color: #000000;
-  border: none;
-  border-radius: 9999px;
-  font-weight: 700;
-  font-size: 12px;
-  padding: 6px 16px;
-  margin-top: 14px;
-  cursor: pointer;
+  align-self: flex-end !important;
+  background: #ffffff !important;
+  color: #000000 !important;
+  border: none !important;
+  border-radius: 9999px !important;
+  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, sans-serif !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  padding: 6px 16px !important;
+  margin-top: 14px !important;
+  margin-bottom: 2px !important;
+  cursor: pointer !important;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2) !important;
   transition: transform 0.15s ease, background 0.15s ease;
 }
 
 #lyrify-native-card .lyrify-show-more-btn:hover {
-  transform: scale(1.04);
-  background: #f0f0f0;
+  transform: scale(1.04) !important;
+  background: #f0f0f0 !important;
 }
 
 /* خطوط لیریک و وضعیت سینک */
 .lyrify-line-item {
-  margin-bottom: 16px;
-  font-size: 1.15rem;
-  font-weight: 700;
-  line-height: 1.35;
-  color: #ffffff;
-  transition: opacity 0.25s ease, color 0.25s ease, transform 0.25s ease;
+  margin-bottom: 16px !important;
+  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+  font-size: 1.125rem !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
+  letter-spacing: -0.03em !important;
+  color: rgba(255, 255, 255, 0.75) !important;
+  opacity: 0.65 !important;
+  transition: opacity 0.25s ease, color 0.25s ease, transform 0.2s ease;
   cursor: pointer;
-  width: 100%;
-  box-sizing: border-box;
+  width: 100% !important;
+  box-sizing: border-box !important;
   white-space: normal !important;
   word-break: break-word !important;
   overflow-wrap: break-word !important;
@@ -255,84 +266,95 @@
 .lyrify-line-item.fal-active {
   opacity: 1 !important;
   color: #ffffff !important;
-  transform: translateX(4px);
+  transform: translateX(3px) !important;
 }
 
 .lyrify-line-item.fal-inactive {
-  opacity: 0.5;
-  color: rgba(255, 255, 255, 0.7);
+  opacity: 0.6 !important;
+  color: rgba(255, 255, 255, 0.72) !important;
+  transform: none !important;
+}
+
+.lyrify-line-item .fal-translation {
+  font-family: "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif !important;
+  font-size: 0.8rem !important;
+  font-weight: 500 !important;
+  line-height: 1.45 !important;
+  margin-top: 4px !important;
+  direction: rtl !important;
+  text-align: inherit !important;
+  opacity: 0.55 !important;
 }
 
 .lyrify-line-item.fal-active .fal-translation {
-  opacity: 0.95;
-  color: #ffffff;
-}
-
-.lyrify-line-item.fal-inactive .fal-translation {
-  opacity: 0.55;
+  opacity: 0.95 !important;
+  color: #ffffff !important;
 }
 
 /* ---------------- نمای تمام‌صفحه / بزرگ لایریک (مشابه عکس ۱) ---------------- */
 #lyrify-full-view {
-  position: fixed;
-  top: 64px;
-  left: 0;
-  right: 0;
-  bottom: 90px;
-  z-index: 99999;
-  background: #000000;
-  overflow-y: auto;
-  padding: 64px 48px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  font-family: Spotify Circular, CircularSp, "Vazirmatn", -apple-system, BlinkMacSystemFont, sans-serif;
-  scroll-behavior: smooth;
+  position: fixed !important;
+  top: 64px !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 90px !important;
+  z-index: 99999 !important;
+  background: #121212;
+  overflow-y: auto !important;
+  padding: 64px 48px !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  scroll-behavior: smooth !important;
 }
 
 #lyrify-full-view .lyrify-full-inner {
-  width: 100%;
-  max-width: 900px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  width: 100% !important;
+  max-width: 900px !important;
+  margin: 0 auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
 }
 
 #lyrify-full-view .lyrify-close-btn {
-  position: fixed;
-  top: 80px;
-  right: 36px;
-  background: rgba(30, 30, 30, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #ffffff;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.2s, transform 0.2s;
-  z-index: 100000;
+  position: fixed !important;
+  top: 80px !important;
+  right: 36px !important;
+  background: rgba(30, 30, 30, 0.85) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  color: #ffffff !important;
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 50% !important;
+  font-size: 20px !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transition: background 0.2s, transform 0.2s !important;
+  z-index: 100000 !important;
 }
 
 #lyrify-full-view .lyrify-close-btn:hover {
-  background: rgba(60, 60, 60, 0.95);
-  transform: scale(1.08);
+  background: rgba(60, 60, 60, 0.95) !important;
+  transform: scale(1.08) !important;
 }
 
 #lyrify-full-view .lyrify-full-line {
-  font-size: 2.1rem;
-  font-weight: 700;
-  line-height: 1.3;
-  margin-bottom: 28px;
-  color: #ffffff;
-  transition: opacity 0.25s ease, color 0.25s ease;
-  cursor: pointer;
+  font-family: CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+  font-size: 2.25rem !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+  letter-spacing: -0.035em !important;
+  margin-bottom: 26px !important;
+  color: rgba(255, 255, 255, 0.75) !important;
+  opacity: 0.55 !important;
+  transition: opacity 0.25s ease, color 0.25s ease !important;
+  cursor: pointer !important;
 }
 
 #lyrify-full-view .lyrify-full-line.fal-active {
@@ -341,13 +363,14 @@
 }
 
 #lyrify-full-view .lyrify-full-line.fal-inactive {
-  opacity: 0.45;
-  color: rgba(255, 255, 255, 0.7);
+  opacity: 0.45 !important;
+  color: rgba(255, 255, 255, 0.7) !important;
 }
 
 #lyrify-full-view .lyrify-full-line .fal-translation {
-  font-size: 0.6em;
-  font-weight: 400;
-  line-height: 1.5;
-  margin-top: 6px;
+  font-family: "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif !important;
+  font-size: 0.55em !important;
+  font-weight: 400 !important;
+  line-height: 1.5 !important;
+  margin-top: 6px !important;
 }
