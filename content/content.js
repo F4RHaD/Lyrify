@@ -289,8 +289,15 @@
       if (idx === activeIdx) {
         el.classList.add("fal-active");
         if (linesContainer) {
-          const targetTop = Math.max(0, el.offsetTop - linesContainer.offsetTop - (linesContainer.clientHeight * 0.28));
-          linesContainer.scrollTo({ top: targetTop, behavior: "smooth" });
+          const viewH = linesContainer.clientHeight || 240;
+          const elBottom = el.offsetTop + el.offsetHeight;
+          const curTop = linesContainer.scrollTop;
+          // فقط زمانی اسکرول کن که خط فعال به لبهٔ پایین یا بالای کادر نزدیک شود و همیشه از ابتدای یک خط کامل نمایش بده
+          if (elBottom > curTop + viewH - 28 || el.offsetTop < curTop) {
+            const prevEl = cardLines[Math.max(0, idx - 1)];
+            const targetTop = idx <= 1 ? 0 : (prevEl ? prevEl.offsetTop : el.offsetTop);
+            linesContainer.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+          }
         }
       } else if (activeIdx >= 0 && idx < activeIdx) {
         el.classList.add("fal-passed");
@@ -435,6 +442,33 @@
       }
     }
 
+    // ۴. روش پشتیبان کاملاً ساختاری (بدون وابستگی به اسم کلاس‌های تصادفی و حتی بدون وجود کارت‌های پایینی)
+    const contentRoot = Array.from(viewport.children).find(ch =>
+      ch.tagName === "DIV" && !ch.className.includes("os-scrollbar") && isVerticalContainer(ch)
+    );
+    if (contentRoot) {
+      const headerEl = contentRoot.querySelector("[data-testid='context-item-info-title']") || contentRoot.querySelector("a[href^='/track/']");
+      if (headerEl) {
+        let headerBlock = headerEl;
+        while (headerBlock && headerBlock.parentElement !== contentRoot) {
+          headerBlock = headerBlock.parentElement;
+        }
+        if (headerBlock && headerBlock.parentElement === contentRoot) {
+          const nextSibling = headerBlock.nextElementSibling;
+          if (nextSibling && isVerticalContainer(nextSibling) && !nextSibling.querySelector("a[href^='/track/']")) {
+            return {
+              container: nextSibling,
+              beforeEl: nextSibling.firstElementChild
+            };
+          }
+          return {
+            container: contentRoot,
+            beforeEl: nextSibling
+          };
+        }
+      }
+    }
+
     return null;
   }
 
@@ -459,6 +493,7 @@
       }
     }
 
+    const wasDetached = !card.isConnected;
     isPlacingCard = true;
     try {
       if (beforeEl && beforeEl.parentElement === container && beforeEl !== card) {
@@ -477,6 +512,13 @@
     } catch (e) {
     } finally {
       isPlacingCard = false;
+    }
+
+    if (wasDetached && card.isConnected) {
+      if (state.map.size) sweep();
+      else if (!state.busy && state.status === "idle" && card.querySelector(".lyrify-line-item")) {
+        scheduleGather(200);
+      }
     }
   }
 
@@ -630,6 +672,21 @@
     });
   }
 
+  function applySpotifyTypography(card, fullView) {
+    try {
+      const rootStyle = window.getComputedStyle(document.documentElement);
+      const bodyStyle = window.getComputedStyle(document.body);
+      const encoreStack = rootStyle.getPropertyValue("--encore-body-font-stack").trim()
+        || bodyStyle.getPropertyValue("--encore-body-font-stack").trim();
+      const bodyFont = (bodyStyle.fontFamily || "").trim();
+      const fontStack = encoreStack || (bodyFont ? bodyFont : "");
+      if (fontStack) {
+        if (card) card.style.setProperty("--lyrify-font-family", fontStack);
+        if (fullView) fullView.style.setProperty("--lyrify-font-family", fontStack);
+      }
+    } catch (e) {}
+  }
+
   function renderFallbackLyrics(items, lines) {
     state.fallbackItems = items;
     state.fallbackLines = lines;
@@ -662,7 +719,7 @@
           </button>
         `;
         header.querySelector(".lyrify-expand-btn").addEventListener("click", () => {
-          openFullView(items, lines);
+          openFullView(state.fallbackItems, state.fallbackLines);
         });
         card.appendChild(header);
 
@@ -686,6 +743,7 @@
         placeCardAfterArtwork(card, rightSidebar);
       }
 
+      applySpotifyTypography(card, null);
       applyCardDynamicColor(card, null);
 
       const linesContainer = card.querySelector(".lyrify-lines-container");
@@ -710,6 +768,9 @@
       full.remove();
       return;
     }
+    const useLines = (lines && lines.length) ? lines : state.fallbackLines;
+    if (!useLines || !useLines.length) return;
+
     full = document.createElement("div");
     full.id = "lyrify-full-view";
     full.innerHTML = `
@@ -719,10 +780,11 @@
     document.body.appendChild(full);
     full.querySelector(".lyrify-close-btn").addEventListener("click", () => full.remove());
 
+    applySpotifyTypography(null, full);
     applyCardDynamicColor(null, full);
 
     const inner = full.querySelector(".lyrify-full-inner");
-    lines.forEach((txt, idx) => {
+    useLines.forEach((txt, idx) => {
       const lineEl = document.createElement("div");
       lineEl.className = "lyrify-full-line";
       lineEl.setAttribute("data-testid", "lyrics-line");
@@ -797,6 +859,11 @@
     const real = texts.filter(isTranslatable);
 
     if (!els.length || real.length < 3) {
+      const nativeNpv = document.querySelector("[data-testid='lyrics-npv-section']");
+      if (nativeNpv && nativeNpv.textContent && nativeNpv.textContent.trim().length > 20) {
+        removeFallbackUI();
+        return;
+      }
       if (state.fallbackCheckedSig === state.nowSig) {
         setStatus(state.map.size ? "done" : "idle");
         return;

@@ -484,37 +484,85 @@ function parseLrc(lrcText) {
   return { items, lines };
 }
 
+const lyricsMemCache = new Map();
+const coverColorMemCache = new Map();
+
+function normalizeMatch(s) {
+  return (s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function pickBestLrclibMatch(list, title, artist) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const nTitle = normalizeMatch(title);
+  const nArtist = normalizeMatch(artist);
+  let best = null;
+  let bestScore = -1;
+  for (const item of list) {
+    if (!item || (!item.syncedLyrics && !item.plainLyrics)) continue;
+    let score = item.syncedLyrics ? 10 : 2;
+    const itTitle = normalizeMatch(item.trackName || item.name);
+    const itArtist = normalizeMatch(item.artistName);
+    if (nTitle && itTitle === nTitle) score += 8;
+    else if (nTitle && itTitle.includes(nTitle)) score += 4;
+    if (nArtist && (itArtist === nArtist || itArtist.includes(nArtist) || nArtist.includes(itArtist))) score += 8;
+    if (score > bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+  return best;
+}
+
+async function fetchWithTimeout(url, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await fetch(url, { signal: ctl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchLyricsFromProviders(song, settings) {
-  const title = song.title;
-  const artist = song.artist;
+  const title = (song && song.title) || "";
+  const artist = (song && song.artist) || "";
   if (!title) return null;
+
+  const cacheKey = normalizeMatch(artist) + "|" + normalizeMatch(title);
+  if (lyricsMemCache.has(cacheKey)) {
+    return lyricsMemCache.get(cacheKey);
+  }
 
   if (settings.lrclibEnabled !== false) {
     try {
-      let url = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(artist || "")}&track_name=${encodeURIComponent(title)}`;
-      let res = await fetch(url);
+      let url = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(artist)}&track_name=${encodeURIComponent(title)}`;
+      let res = await fetchWithTimeout(url, 7000);
       if (res.ok) {
         let data = await res.json();
         let lrc = data.syncedLyrics || data.plainLyrics;
         if (lrc) {
           const parsed = parseLrc(lrc);
           if (parsed && parsed.lines.length > 0) {
-            return { source: "lrclib", isSynced: !!data.syncedLyrics, items: parsed.items, lines: parsed.lines };
+            const out = { source: "lrclib", isSynced: !!data.syncedLyrics, items: parsed.items, lines: parsed.lines };
+            if (lyricsMemCache.size > 80) lyricsMemCache.delete(lyricsMemCache.keys().next().value);
+            lyricsMemCache.set(cacheKey, out);
+            return out;
           }
         }
       }
-      url = `https://lrclib.net/api/search?q=${encodeURIComponent(title + " " + (artist || ""))}`;
-      res = await fetch(url);
+      url = `https://lrclib.net/api/search?q=${encodeURIComponent(title + " " + artist)}`;
+      res = await fetchWithTimeout(url, 8000);
       if (res.ok) {
         let list = await res.json();
-        if (Array.isArray(list) && list.length > 0) {
-          let best = list.find(item => item.syncedLyrics || item.plainLyrics);
-          if (best) {
-            let lrc = best.syncedLyrics || best.plainLyrics;
-            const parsed = parseLrc(lrc);
-            if (parsed && parsed.lines.length > 0) {
-              return { source: "lrclib", isSynced: !!best.syncedLyrics, items: parsed.items, lines: parsed.lines };
-            }
+        let best = pickBestLrclibMatch(list, title, artist);
+        if (best) {
+          let lrc = best.syncedLyrics || best.plainLyrics;
+          const parsed = parseLrc(lrc);
+          if (parsed && parsed.lines.length > 0) {
+            const out = { source: "lrclib", isSynced: !!best.syncedLyrics, items: parsed.items, lines: parsed.lines };
+            if (lyricsMemCache.size > 80) lyricsMemCache.delete(lyricsMemCache.keys().next().value);
+            lyricsMemCache.set(cacheKey, out);
+            return out;
           }
         }
       }
@@ -556,14 +604,30 @@ async function runTest() {
 }
 
 async function extractCoverColor(imageUrl) {
+  if (!imageUrl) return null;
+  if (coverColorMemCache.has(imageUrl)) {
+    return coverColorMemCache.get(imageUrl);
+  }
   try {
-    const res = await fetch(imageUrl);
+    const res = await fetchWithTimeout(imageUrl, 6000);
     if (!res.ok) return null;
     const blob = await res.blob();
     const bitmap = await createImageBitmap(blob);
-    const canvas = new OffscreenCanvas(16, 16);
-    const ctx = canvas.getContext("2d");
+
+    let ctx = null;
+    if (typeof OffscreenCanvas !== "undefined") {
+      const canvas = new OffscreenCanvas(16, 16);
+      ctx = canvas.getContext("2d");
+    } else if (typeof document !== "undefined") {
+      const canvas = document.createElement("canvas");
+      canvas.width = 16;
+      canvas.height = 16;
+      ctx = canvas.getContext("2d");
+    }
+    if (!ctx) return null;
+
     ctx.drawImage(bitmap, 0, 0, 16, 16);
+    if (bitmap.close) bitmap.close();
     const imgData = ctx.getImageData(0, 0, 16, 16).data;
 
     let weightedR = 0, weightedG = 0, weightedB = 0, totalWeight = 0;
@@ -611,7 +675,7 @@ async function extractCoverColor(imageUrl) {
 
     // Normalize target luminance for dark card background (~0.18 relative brightness for high contrast with white text)
     const lum = Math.max(1, 0.299 * baseR + 0.587 * baseG + 0.114 * baseB);
-    const targetCardLum = 56; // e.g. rgb(55, 54, 31) has lum ~ 52
+    const targetCardLum = 56;
     const scale = Math.min(1.4, Math.max(0.28, targetCardLum / lum));
 
     const cardR = Math.min(140, Math.max(24, Math.round(baseR * scale)));
@@ -619,7 +683,7 @@ async function extractCoverColor(imageUrl) {
     const cardB = Math.min(140, Math.max(24, Math.round(baseB * scale)));
     const cardColor = `rgba(${cardR}, ${cardG}, ${cardB}, 1)`;
 
-    // Tinted inactive color matching Spotify's --lyrics-color-inactive (blend hue ~75% toward white)
+    // Tinted inactive color matching Spotify's --lyrics-color-inactive
     const inactR = Math.min(245, Math.round(cardR + (255 - cardR) * 0.72));
     const inactG = Math.min(245, Math.round(cardG + (255 - cardG) * 0.72));
     const inactB = Math.min(245, Math.round(cardB + (255 - cardB) * 0.72));
@@ -634,7 +698,10 @@ async function extractCoverColor(imageUrl) {
     const fullBotB = Math.max(16, Math.round(cardB * 0.55));
     const gradient = `linear-gradient(180deg, rgb(${fullTopR}, ${fullTopG}, ${fullTopB}) 0%, rgb(${fullBotR}, ${fullBotG}, ${fullBotB}) 100%)`;
 
-    return { cardColor, inactiveColor, gradient };
+    const result = { cardColor, inactiveColor, gradient };
+    if (coverColorMemCache.size > 50) coverColorMemCache.delete(coverColorMemCache.keys().next().value);
+    coverColorMemCache.set(imageUrl, result);
+    return result;
   } catch (e) {}
   return null;
 }
