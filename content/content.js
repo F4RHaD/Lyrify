@@ -10,20 +10,56 @@
 (() => {
   const api = (typeof browser !== "undefined") ? browser : chrome;
 
-  /* ---------------- سلکتورها (منبع پایدار: data-testid) ---------------- */
+  /* ---------------- سلکتورها و استخراج اطلاعات آهنگ ---------------- */
 
   const LINE_SEL = "div[data-testid='lyrics-line']";
   const TITLE_SELS = [
     "[data-testid='context-item-info-title']",
     "a[data-testid='now-playing-track-link']",
-    "[data-testid^='now-playing-widget'] a[href^='/track/']"
+    "[data-testid='track-info-name'] a",
+    "[data-testid^='now-playing-widget'] a[href^='/track/']",
+    "a[href^='/track/']"
   ];
   const ARTIST_SELS = [
     "[data-testid='context-item-info-artist']",
     "[data-testid='context-item-info-subtitle']",
-    "[data-testid^='now-playing-widget'][data-testid$='-byline']"
+    "[data-testid='track-info-artists'] a",
+    "[data-testid^='now-playing-widget'][data-testid$='-byline']",
+    "a[href^='/artist/']"
   ];
-  const TRACKLINK_SEL = "a[data-testid='now-playing-track-link'], [data-testid^='now-playing-widget'] a[href^='/track/']";
+  const TRACKLINK_SEL = "a[data-testid='now-playing-track-link'], [data-testid='track-info-name'] a, a[href^='/track/']";
+
+  function readSongInfo() {
+    let trackId = "";
+    let title = "";
+    let artist = "";
+
+    const trackLinkEl = document.querySelector(TRACKLINK_SEL);
+    if (trackLinkEl) {
+      const href = trackLinkEl.getAttribute("href") || "";
+      const m = href.match(/\/track\/([A-Za-z0-9]+)/);
+      if (m) trackId = m[1];
+      if (trackLinkEl.textContent) title = normText(trackLinkEl.textContent);
+    }
+
+    if (!title) title = readFirstText(TITLE_SELS);
+    if (!artist) artist = readFirstText(ARTIST_SELS);
+
+    // Fallback: aria-label on now-playing widgets (e.g. "Now playing: Title by Artist")
+    if (!title || !artist) {
+      const widget = document.querySelector("[data-testid*='now-playing'], [aria-label*='Now playing']");
+      if (widget) {
+        const aria = widget.getAttribute("aria-label") || "";
+        const m = aria.match(/(?:Now playing:|در حال پخش:)\s*(.+?)\s+(?:by|اثر)\s+(.+)/i);
+        if (m) {
+          if (!title) title = normText(m[1]);
+          if (!artist) artist = normText(m[2]);
+        }
+      }
+    }
+
+    return { trackId, title, artist };
+  }
 
   /* ---------------- وضعیت ---------------- */
 
@@ -163,9 +199,10 @@
   /* ---------------- چرخهٔ ترک: تشخیص تغییر آهنگ ---------------- */
 
   function pollNowPlaying() {
-    const trackId = readTrackId();
-    const title = readFirstText(TITLE_SELS);
-    const artist = readFirstText(ARTIST_SELS);
+    const info = readSongInfo();
+    const trackId = info.trackId;
+    const title = info.title;
+    const artist = info.artist;
     const sig = trackId + "\u00a7" + title + "\u00a7" + artist;
     if (sig === state.nowSig) return;
     if (!title && !trackId) return; // در حال گذر بین صفحه‌ها
@@ -239,11 +276,11 @@
     state.inflightSong = song;
     let wdTimer = 0;
     try {
-      /* watchdog: پاسخ باید حداکثر تا ۴۵ ثانیه برسد؛ وگرنه شبکه/پرووایدر
+      /* watchdog: پاسخ باید حداکثر تا ۷ ثانیه برسد؛ وگرنه شبکه/پرووایدر
        * مقصد در دسترس نیست و باید خطا دیده شود، نه «در حال ترجمهٔ» بی‌پایان
        * (درخواستِ background ادامه می‌یابد و نتیجه در کش می‌نشیند) */
       const watchdog = new Promise((_, rej) => {
-        wdTimer = setTimeout(() => rej(new Error("watchdog")), 45000);
+        wdTimer = setTimeout(() => rej(new Error("watchdog")), 7000);
       });
       const r = await Promise.race([
         sendMessage({ type: "translate", song, lines: real }),
@@ -279,7 +316,8 @@
   }
 
   function pollSig() {
-    return readTrackId() + "\u00a7" + readFirstText(TITLE_SELS) + "\u00a7" + readFirstText(ARTIST_SELS);
+    const info = readSongInfo();
+    return info.trackId + "\u00a7" + info.title + "\u00a7" + info.artist;
   }
 
   /* ---------------- دکمهٔ شناور و وضعیت ---------------- */
