@@ -294,128 +294,27 @@
   function findRightSidebarCards(rightSidebar) {
     if (!rightSidebar) return null;
 
-    // 1. Locate track element (artwork img or track link) in the right sidebar
-    const trackEl = rightSidebar.querySelector("a[href^='/track/']")
-      || rightSidebar.querySelector("img[src*='image'], img[src*='scdn.co'], img");
-    if (!trackEl) return null;
+    // 0. If Spotify already rendered its own lyrics section or container, use it as anchor or container
+    const npvSection = rightSidebar.querySelector("[data-testid='lyrics-npv-section']")
+      || Array.from(rightSidebar.querySelectorAll("div")).find(d => {
+        const tid = d.getAttribute("data-testid") || "";
+        return tid.includes("lyrics") || tid.includes("npv");
+      });
 
-    // 2. Locate any subsequent sections/cards (Related videos, About the artist, Credits, Next in queue)
-    const sections = Array.from(rightSidebar.querySelectorAll("h2, h3, [data-testid*='card'], [data-testid*='artist'], section, div")).filter(el => {
-      if (el.closest("#lyrify-native-card") || el.closest("#lyrify-full-view")) return false;
-      const t = (el.textContent || "").trim();
-      const tid = (el.getAttribute("data-testid") || "");
-      return tid.includes("about-the-artist") ||
-             tid.includes("credits") ||
-             tid.includes("merch") ||
-             t.startsWith("Related") ||
-             t.startsWith("About the artist") ||
-             t.startsWith("Credits") ||
-             t.startsWith("Next in queue") ||
-             t.startsWith("On tour") ||
-             t.startsWith("Merch") ||
-             t.startsWith("درباره") ||
-             t.startsWith("ویدیو") ||
-             t.startsWith("دست‌اندرکاران") ||
-             t.startsWith("بعدی در صف");
-    });
+    // 1. Locate track info card container (first major card containing track artwork / title / artist)
+    const trackCard = rightSidebar.querySelector("[data-testid='context-item-info-title']")?.closest("div")?.parentElement
+      || rightSidebar.querySelector("a[href^='/track/']")?.closest("div")?.parentElement
+      || rightSidebar.querySelector("img[src*='scdn.co']")?.closest("div")?.parentElement
+      || rightSidebar.firstElementChild;
 
-    if (sections.length > 0) {
-      const firstSection = sections[0];
+    if (!trackCard || !trackCard.parentElement) return null;
 
-      // Collect all ancestors of trackEl up to rightSidebar
-      const trackAncestors = [];
-      let cur = trackEl;
-      while (cur && cur !== rightSidebar) {
-        trackAncestors.push(cur);
-        cur = cur.parentElement;
-      }
-
-      // Walk up from firstSection to find the Lowest Common Ancestor (LCA) with trackEl
-      let lca = null;
-      let sectChild = null;
-      let sCur = firstSection;
-      while (sCur && sCur !== rightSidebar) {
-        const idx = trackAncestors.indexOf(sCur);
-        if (idx !== -1) {
-          lca = sCur;
-          break;
-        }
-        sectChild = sCur;
-        sCur = sCur.parentElement;
-      }
-
-      if (lca && lca !== rightSidebar) {
-        // Direct child of lca that contains trackEl is trackCard
-        let trackCard = trackEl;
-        while (trackCard && trackCard.parentElement !== lca) {
-          trackCard = trackCard.parentElement;
-        }
-
-        // Direct child of lca that contains firstSection is nextCard
-        let nextCard = sectChild;
-        if (!nextCard || nextCard.parentElement !== lca) {
-          nextCard = firstSection;
-          while (nextCard && nextCard.parentElement !== lca) {
-            nextCard = nextCard.parentElement;
-          }
-        }
-
-        if (trackCard && trackCard.parentElement === lca) {
-          return {
-            container: lca,
-            trackCard: trackCard,
-            nextCard: (nextCard && nextCard !== trackCard) ? nextCard : trackCard.nextElementSibling
-          };
-        }
-      }
-    }
-
-    // Fallback: If no subsequent sections exist yet, look for .os-content
-    const osContent = rightSidebar.querySelector(".os-content");
-    if (osContent && osContent.contains(trackEl)) {
-      let trackCard = trackEl;
-      while (trackCard && trackCard.parentElement !== osContent) {
-        trackCard = trackCard.parentElement;
-      }
-      return {
-        container: osContent,
-        trackCard: trackCard,
-        nextCard: trackCard.nextElementSibling
-      };
-    }
-
-    // Fallback: check for [data-overlayscrollbars-viewport] or .os-viewport
-    const viewport = rightSidebar.querySelector("[data-overlayscrollbars-viewport], .os-viewport");
-    if (viewport && viewport.contains(trackEl)) {
-      let container = viewport;
-      if (viewport.firstElementChild && viewport.firstElementChild.contains(trackEl) && viewport.children.length === 1) {
-        container = viewport.firstElementChild;
-      }
-      let trackCard = trackEl;
-      while (trackCard && trackCard.parentElement !== container) {
-        trackCard = trackCard.parentElement;
-      }
-      return {
-        container: container,
-        trackCard: trackCard,
-        nextCard: trackCard.nextElementSibling
-      };
-    }
-
-    // Last resort: walk up from trackEl until finding a container with multiple children
-    let walk = trackEl;
-    while (walk && walk.parentElement && walk.parentElement !== rightSidebar) {
-      if (walk.parentElement.children.length >= 2 && !walk.parentElement.closest("a, button")) {
-        return {
-          container: walk.parentElement,
-          trackCard: walk,
-          nextCard: walk.nextElementSibling
-        };
-      }
-      walk = walk.parentElement;
-    }
-
-    return null;
+    const container = trackCard.parentElement;
+    return {
+      container: container,
+      trackCard: trackCard,
+      nextCard: trackCard.nextElementSibling
+    };
   }
 
   function placeCardAfterArtwork(card, rightSidebar) {
