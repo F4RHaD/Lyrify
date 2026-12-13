@@ -266,27 +266,20 @@
               const lines = extRes.result.lines;
               let container = document.querySelector("[data-testid='lyrics-container']") || document.querySelector("main [data-testid^='lyrics']");
               if (!container) {
-                let panel = document.getElementById("fal-fallback-panel");
-                if (!panel) {
-                  panel = document.createElement("div");
-                  panel.id = "fal-fallback-panel";
-                  panel.innerHTML = `
-                    <div class="fal-fb-header">
-                      <span>Lyrify — لیریک جایگزین (LRCLIB)</span>
-                      <button id="fal-fb-close" type="button">×</button>
-                    </div>
-                    <div class="fal-fb-content" data-testid="lyrics-container"></div>
-                  `;
-                  document.documentElement.appendChild(panel);
-                  panel.querySelector("#fal-fb-close").addEventListener("click", () => panel.remove());
+                const panel = document.querySelector("[data-testid='fullscreen-lyric']") || document.querySelector("div[data-testid*='lyrics']") || document.querySelector("main");
+                if (panel) {
+                  container = document.createElement("div");
+                  container.setAttribute("data-testid", "lyrics-container");
+                  container.style.cssText = "display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: 100%; max-width: 800px; margin: 0 auto; padding: 48px 24px; box-sizing: border-box;";
+                  panel.appendChild(container);
                 }
-                container = panel.querySelector("[data-testid='lyrics-container']");
               }
               if (container) {
                 container.innerHTML = "";
                 lines.forEach(text => {
                   const lineEl = document.createElement("div");
                   lineEl.setAttribute("data-testid", "lyrics-line");
+                  lineEl.style.cssText = "font-size: 2rem; font-weight: 700; line-height: 1.25; margin-bottom: 24px; color: rgb(255, 255, 255); opacity: 0.7; transition: opacity 0.3s ease;";
                   lineEl.textContent = text;
                   container.appendChild(lineEl);
                 });
