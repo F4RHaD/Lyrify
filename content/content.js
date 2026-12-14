@@ -12,41 +12,38 @@
 
   /* ---------------- سلکتورها و استخراج اطلاعات آهنگ ---------------- */
 
-  const LINE_SEL = "div[data-testid='lyrics-line']";
-  const TITLE_SELS = [
-    "[data-testid='now-playing-widget'] a[data-testid='context-item-info-title']",
-    "[data-testid='now-playing-widget'] [data-testid='context-item-info-title']",
+  const LINE_SEL = "[data-testid='lyrics-line'], [data-testid='fullscreen-lyric']";
+  const WIDGET_SELS = [
+    "[data-testid='now-playing-widget-v2']",
+    "[data-testid^='now-playing-widget']",
+    "aside[aria-label='Now playing bar']",
+    "footer[data-testid='now-playing-bar']",
+    "[data-testid='now-playing-bar']",
+    ".Root__now-playing-bar"
+  ];
+  const WIDGET_TITLE_SELS = [
     "[data-testid='context-item-info-title']",
     "a[data-testid='now-playing-track-link']",
     "[data-testid='track-info-name'] a",
-    "[data-testid^='now-playing-widget'] a[href^='/track/']",
-    "footer a[href^='/track/']",
-    "[data-testid='now-playing-bar'] a[href^='/track/']",
-    "aside[aria-label='Now playing view'] a[href^='/track/']",
-    "aside a[href^='/track/']"
+    "[data-testid='track-info-name']",
+    "a[href*='/track/']",
+    ".encore-text-title-small"
   ];
-  const ARTIST_SELS = [
-    "[data-testid='now-playing-widget'] [data-testid='context-item-info-artist']",
+  const WIDGET_ARTIST_SELS = [
     "[data-testid='context-item-info-artist']",
+    "[data-testid='context-item-info-subtitles']",
     "[data-testid='context-item-info-subtitle']",
-    "[data-testid='track-info-artists'] a",
-    "[data-testid^='now-playing-widget'][data-testid$='-byline']",
-    "[data-testid^='now-playing-widget'] a[href^='/artist/']",
-    "footer a[href^='/artist/']",
-    "[data-testid='now-playing-bar'] a[href^='/artist/']",
-    "aside[aria-label='Now playing view'] a[href^='/artist/']",
-    "aside a[href^='/artist/']"
+    "[data-testid='track-info-artists']",
+    "[data-testid$='-byline']",
+    "a[href*='/artist/']",
+    ".encore-text-body-small"
   ];
-  const TRACKLINK_SELS = [
+  const WIDGET_TRACKLINK_SELS = [
     "a[data-testid='now-playing-track-link']",
-    "[data-testid='now-playing-widget'] a[href^='/track/']",
-    "[data-testid='context-item-info-title'] a[href^='/track/']",
-    "a[data-testid='context-item-info-title'][href^='/track/']",
-    "[data-testid='track-info-name'] a",
-    "footer a[href^='/track/']",
-    "[data-testid='now-playing-bar'] a[href^='/track/']",
-    "aside[aria-label='Now playing view'] a[href^='/track/']",
-    "aside a[href^='/track/']"
+    "a[data-testid='context-item-info-title'][href*='/track/']",
+    "[data-testid='context-item-info-title'] a[href*='/track/']",
+    "[data-testid='track-info-name'] a[href*='/track/']",
+    "a[href*='/track/']"
   ];
 
   function queryFirst(sels, root) {
@@ -73,7 +70,7 @@
 
   function isInsideQueueOrCards(el) {
     if (!el || !el.closest) return false;
-    return !!el.closest("#lyrify-native-card, #lyrify-full-view, [data-testid='queue-panel'], .YobB51jI5MqFtV09iBY1");
+    return !!el.closest("#lyrify-native-card, #lyrify-full-view, [data-testid='lyrics-npv-section'], [data-testid='queue-panel'], .YobB51jI5MqFtV09iBY1");
   }
 
   function queryFirstVisible(sels, root) {
@@ -87,39 +84,161 @@
     return null;
   }
 
+  function parseNowPlayingAria(aria, artistHint) {
+    const raw = normText(aria);
+    if (!raw) return null;
+    const prefixMatch = raw.match(/^(?:Now playing:|در حال پخش:)\s*(.+)$/i);
+    if (!prefixMatch) return null;
+    const body = normText(prefixMatch[1]);
+    if (!body) return null;
+
+    if (artistHint) {
+      const ah = normText(artistHint);
+      const lowBody = body.toLowerCase();
+      for (const sep of [" by ", " اثر "]) {
+        const needle = sep + ah.toLowerCase();
+        if (lowBody.endsWith(needle) && body.length > needle.length) {
+          return {
+            title: normText(body.slice(0, body.length - needle.length)),
+            artist: ah
+          };
+        }
+      }
+    }
+
+    const split = body.match(/^(.+)\s+(?:by|اثر)\s+(.+)$/i);
+    if (split) {
+      return {
+        title: normText(split[1]),
+        artist: normText(split[2])
+      };
+    }
+    return null;
+  }
+
+  function readSidebarTrackInfo() {
+    const rs = findRightSidebar();
+    if (!rs) return { trackId: "", title: "", artist: "" };
+    const viewport = rs.querySelector("[data-overlayscrollbars-viewport]") || rs.querySelector(".os-viewport") || rs;
+    const cardsBox = viewport.querySelector(".YobB51jI5MqFtV09iBY1");
+
+    function inHeaderScope(el) {
+      if (!el || isInsideQueueOrCards(el)) return false;
+      if (cardsBox && cardsBox.contains(el)) return false;
+      const href = el.getAttribute && (el.getAttribute("href") || "");
+      if (href && /^\/(playlist|album|collection|user|show|genre)\b/i.test(href)) return false;
+      return true;
+    }
+
+    let trackId = "";
+    let title = "";
+    let artist = "";
+
+    const headerScope = viewport.querySelector(".D7OEPKy5xCQIi_jeGX1p") || viewport;
+    const tSelectors = [
+      "[data-testid='context-item-info-title']",
+      "a[href*='/track/']",
+      ".encore-text-title-small"
+    ];
+    for (const sel of tSelectors) {
+      const list = headerScope.querySelectorAll(sel);
+      for (const el of list) {
+        if (!inHeaderScope(el)) continue;
+        const txt = readCleanText(el);
+        if (!txt) continue;
+        // اگر عنصر .encore-text-title-small درون لینک پلی‌لیست/آلبوم است رد کن
+        const parentAnchor = el.closest && el.closest("a[href]");
+        const href = (el.getAttribute && el.getAttribute("href")) || (parentAnchor && parentAnchor.getAttribute("href")) || "";
+        if (href && /^\/(playlist|album|collection|user|show|genre)\b/i.test(href)) continue;
+        if (href) {
+          const m = href.match(/\/track\/([A-Za-z0-9]+)/);
+          if (m) trackId = m[1];
+        }
+        title = txt;
+        break;
+      }
+      if (title) break;
+    }
+
+    const aSelectors = [
+      "[data-testid='context-item-info-artist']",
+      "[data-testid='context-item-info-subtitles']",
+      "a[href*='/artist/']",
+      ".encore-text-body-small"
+    ];
+    for (const sel of aSelectors) {
+      const list = headerScope.querySelectorAll(sel);
+      for (const el of list) {
+        if (!inHeaderScope(el)) continue;
+        const txt = readCleanText(el);
+        if (txt && txt !== title) {
+          artist = txt;
+          break;
+        }
+      }
+      if (artist) break;
+    }
+
+    return { trackId, title, artist };
+  }
+
   function readSongInfo() {
     let trackId = "";
     let title = "";
     let artist = "";
 
-    const trackLinkEl = queryFirstVisible(TRACKLINK_SELS);
-    if (trackLinkEl) {
-      const href = trackLinkEl.getAttribute("href") || "";
-      const m = href.match(/\/track\/([A-Za-z0-9]+)/);
-      if (m) trackId = m[1];
-      title = readCleanText(trackLinkEl);
-    }
+    // ۱. اولویت اول: ویجت اصلی نوار پخش پایین (now-playing-widget-v2 / now-playing-bar)
+    const widget = queryFirst(WIDGET_SELS);
+    if (widget) {
+      const linkEl = queryFirst(WIDGET_TRACKLINK_SELS, widget);
+      if (linkEl) {
+        const m = (linkEl.getAttribute("href") || "").match(/\/track\/([A-Za-z0-9]+)/);
+        if (m) trackId = m[1];
+      }
 
-    if (!title) {
-      const tEl = queryFirstVisible(TITLE_SELS);
-      if (tEl) title = readCleanText(tEl);
-    }
-    if (!artist) {
-      const aEl = queryFirstVisible(ARTIST_SELS);
-      if (aEl) artist = readCleanText(aEl);
-    }
+      const tEl = queryFirst(WIDGET_TITLE_SELS, widget);
+      const domTitle = tEl ? readCleanText(tEl) : "";
+      const aEl = queryFirst(WIDGET_ARTIST_SELS, widget);
+      const domArtist = aEl ? readCleanText(aEl) : "";
 
-    // Fallback: aria-label on now-playing widgets (e.g. "Now playing: Title by Artist")
-    if (!title || !artist) {
-      const widget = document.querySelector("[data-testid*='now-playing'], [aria-label*='Now playing']");
-      if (widget) {
-        const aria = widget.getAttribute("aria-label") || "";
-        const m = aria.match(/(?:Now playing:|در حال پخش:)\s*(.+?)\s+(?:by|اثر)\s+(.+)/i);
-        if (m) {
-          if (!title) title = normText(m[1]);
-          if (!artist) artist = normText(m[2]);
+      let ariaRaw = widget.getAttribute("aria-label") || "";
+      let parsed = parseNowPlayingAria(ariaRaw, domArtist);
+      if (!parsed) {
+        const innerAriaEl = widget.querySelector("[aria-label*='Now playing:'], [aria-label*='در حال پخش:']");
+        if (innerAriaEl) {
+          ariaRaw = innerAriaEl.getAttribute("aria-label") || "";
+          parsed = parseNowPlayingAria(ariaRaw, domArtist);
         }
       }
+
+      if (parsed) {
+        title = parsed.title || domTitle;
+        artist = parsed.artist || domArtist;
+      } else {
+        title = domTitle;
+        artist = domArtist;
+      }
+    }
+
+    // ۲. اولویت دوم: ناحیهٔ اعلام زندهٔ اسپاتیفای (live-region-*) — دقیقاً آهنگ در حال پخش را گزارش می‌دهد
+    if (!title || !artist) {
+      const liveEls = document.querySelectorAll("[id^='live-region'][aria-live], [role='status'][aria-live], [aria-live='polite'][role='status']");
+      for (const el of liveEls) {
+        const parsed = parseNowPlayingAria(el.textContent || "", artist);
+        if (parsed && parsed.title) {
+          if (!title) title = parsed.title;
+          if (!artist) artist = parsed.artist;
+          break;
+        }
+      }
+    }
+
+    // ۳. اولویت سوم: هدر آهنگ در سایدبار راست (بالای کارت لایریک — هرگز اسم پلی‌لیست/رادیو یا صف را برندار)
+    if (!trackId || !title || !artist) {
+      const sbInfo = readSidebarTrackInfo();
+      if (!trackId && sbInfo.trackId) trackId = sbInfo.trackId;
+      if (!title && sbInfo.title) title = sbInfo.title;
+      if (!artist && sbInfo.artist) artist = sbInfo.artist;
     }
 
     return { trackId, title, artist };
@@ -182,14 +301,69 @@
     return "";
   }
 
-  function readTrackId() {
-    const a = queryFirst(TRACKLINK_SELS);
-    if (!a) return "";
-    const m = (a.getAttribute("href") || "").match(/\/track\/([A-Za-z0-9]+)/);
-    return m ? m[1] : "";
+  function isUiChromeText(t) {
+    const low = normText(t).toLowerCase();
+    if (!low) return true;
+    return /^(?:lyrics|ترجمه|show more|show less|more|less|full screen|fullscreen|expand|close|synced|unsynced|lyrics provided by.*)$/i.test(low);
   }
 
-  function lyricEls() { return Array.from(document.querySelectorAll(LINE_SEL)); }
+  function looksLikeNoLyricsError(text) {
+    const low = normText(text).toLowerCase();
+    if (!low) return false;
+    return /(?:couldn['’]t load the lyrics|don['’]t have the lyrics|looks like we don['’]t have|sign in to see|monthly.*limit|you['’]ve reached|not available for this song|lyrics aren['’]t available|لایریک.*(?:پیدا نشد|موجود نیست|خطا))/i.test(low);
+  }
+
+  function findNativeNpvLines(root) {
+    const scope = root || document;
+    const secs = Array.from(scope.querySelectorAll("[data-testid='lyrics-npv-section']")).filter(
+      (s) => !s.closest("#lyrify-native-card, #lyrify-full-view") && isElementVisible(s, 80, 40)
+    );
+    if (!secs.length) return [];
+
+    const out = [];
+    for (const sec of secs) {
+      const explicit = Array.from(sec.querySelectorAll(LINE_SEL)).filter(isVisibleRealLyricLine);
+      if (explicit.length) {
+        explicit.forEach((el) => out.push(el));
+        continue;
+      }
+
+      const rawText = getOriginalText(sec);
+      if (looksLikeNoLyricsError(rawText)) continue;
+
+      // اگر خطوط کارت آبیِ اسپاتیفای بدون data-testid رندر شده‌اند، فقط بلوک‌های برگی خط متن را پیدا کن
+      const candidates = Array.from(sec.querySelectorAll("div, p, button, li"));
+      for (const el of candidates) {
+        if (el.closest("#lyrify-native-card, #lyrify-full-view, header, h1, h2, h3, .fal-translation")) continue;
+        if (el.getAttribute("aria-hidden") === "true") continue;
+        if (!isElementVisible(el, 16, 8)) continue;
+
+        const hasNestedBlockWithText = Array.from(el.querySelectorAll("div, p, button, li")).some((sub) => {
+          if (sub.classList && sub.classList.contains("fal-translation")) return false;
+          if (sub.getAttribute("aria-hidden") === "true") return false;
+          return isTranslatable(getOriginalText(sub));
+        });
+        if (hasNestedBlockWithText) continue;
+
+        const t = getOriginalText(el);
+        if (!isTranslatable(t) || t.length > 220 || isUiChromeText(t) || looksLikeNoLyricsError(t)) continue;
+        out.push(el);
+      }
+    }
+    return out;
+  }
+
+  function lyricEls() {
+    const seen = new Set();
+    const out = [];
+    document.querySelectorAll(LINE_SEL).forEach((el) => {
+      if (!seen.has(el)) { seen.add(el); out.push(el); }
+    });
+    findNativeNpvLines(document).forEach((el) => {
+      if (!seen.has(el)) { seen.add(el); out.push(el); }
+    });
+    return out;
+  }
 
   function gatherSourceEls() {
     const all = lyricEls();
@@ -257,6 +431,16 @@
     div.className = "fal-translation";
     div.dir = "rtl";
     div.textContent = fa;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs.direction === "rtl") div.classList.add("fal-rtl-line");
+      if (el.closest && el.closest("[data-testid='lyrics-npv-section']")) {
+        if (cs.display && cs.display.includes("flex") && cs.flexDirection && cs.flexDirection.startsWith("row")) {
+          el.style.setProperty("flex-direction", "column", "important");
+          el.style.setProperty("align-items", "flex-start", "important");
+        }
+      }
+    } catch (e) {}
     el.appendChild(div);
   }
 
@@ -356,25 +540,30 @@
 
   function hasRealNativeLyrics(root) {
     const scope = root || document;
-    const nativeLines = Array.from(scope.querySelectorAll(LINE_SEL)).filter(isVisibleRealLyricLine);
-    if (nativeLines.length >= 3) return true;
-    const sec = scope.querySelector("[data-testid='lyrics-npv-section']");
-    if (!sec || !isElementVisible(sec, 80, 40)) return false;
-    const secLines = Array.from(sec.querySelectorAll("[data-testid='lyrics-line'], [data-testid='fullscreen-lyric']"))
-      .filter(isVisibleRealLyricLine);
-    if (secLines.length >= 3) return true;
+    const explicitLines = Array.from(scope.querySelectorAll(LINE_SEL)).filter(isVisibleRealLyricLine);
+    if (explicitLines.length >= 2) return true;
+    const npvLines = findNativeNpvLines(scope);
+    if (npvLines.length >= 2) return true;
     return false;
   }
 
   function pollNowPlaying() {
-    // اگر سایدبار راست بعداً باز شد یا کارت به‌خاطر رندر مجدد اسپاتیفای جدا/مخفی شد، فوراً بازگردانی کن
-    if (state.fallbackLines && state.fallbackLines.length) {
-      const existingCard = document.getElementById("lyrify-native-card");
-      const rs = findRightSidebar();
+    const rs = findRightSidebar();
+    const existingCard = document.getElementById("lyrify-native-card");
+    const hasNative = hasRealNativeLyrics(rs || document);
+
+    // اگر کارت رسمی اسپاتیفای ظاهر شد، کارت جایگزین تکراری را فوراً جمع کن و ترجمه را به همان کارت رسمی منتقل کن
+    if (hasNative && (existingCard || (state.fallbackLines && state.fallbackLines.length))) {
+      dismissFallbackUI();
+      sweep();
+      if (!state.busy && gatherSourceEls().length) scheduleGather(120);
+    } else if (!hasNative && state.fallbackLines && state.fallbackLines.length) {
+      // اگر سایدبار راست بعداً باز شد یا کارت به‌خاطر رندر مجدد اسپاتیفای جدا/مخفی شد، فوراً بازگردانی کن
       if (rs && (!existingCard || !existingCard.isConnected || !rs.contains(existingCard) || !isCardVisiblyRendered(existingCard))) {
         renderFallbackLyrics(state.fallbackItems, state.fallbackLines);
       }
     }
+
     const info = readSongInfo();
     const trackId = info.trackId;
     const title = info.title;
@@ -383,8 +572,8 @@
     if (sig === state.nowSig) return;
     if (!title && !trackId) return; // در حال گذر بین صفحه‌ها
 
-    // اگر همان ترک و عنوان است و فقط نام خواننده با تأخیر پر شد، کارت فعلی را خراب نکن
-    if (trackId && trackId === state.trackId && title && title === state.title) {
+    // اگر همان ترک و عنوان است و فقط نام خواننده با تأخیر پر شد، در صورت موفق‌بودن وضعیت فعلی کارت را خراب نکن
+    if (trackId && trackId === state.trackId && title && title === state.title && (state.status !== "notfound" || !artist)) {
       state.artist = artist;
       state.nowSig = sig;
       return;
@@ -758,6 +947,14 @@
         return;
       }
 
+      // اگر کارت رسمی لایریک اسپاتیفای هم‌زمان رندر شد، کارت جایگزین باید برداشته شود
+      if (hasRealNativeLyrics(rightSidebar)) {
+        dismissFallbackUI();
+        sweep();
+        if (!state.busy && gatherSourceEls().length) scheduleGather(120);
+        return;
+      }
+
       // فقط اگر کارت متصل، قابل مشاهده و داخل کانتینر قطعی کارت‌ها در صدر قرار دارد نیازی به جابجایی نیست
       if (card.isConnected && isCardVisiblyRendered(card) && card.parentElement) {
         const p = card.parentElement;
@@ -782,6 +979,14 @@
     if (card) card.remove();
     const full = document.getElementById("lyrify-full-view");
     if (full) full.remove();
+  }
+
+  function dismissFallbackUI() {
+    stopSync();
+    state.fallbackItems = [];
+    state.fallbackLines = [];
+    if (state.status === "notfound") state.status = "idle";
+    removeFallbackUI();
   }
 
   function readSpotifyNativeColors() {
@@ -823,10 +1028,12 @@
 
   function findCoverImageEl() {
     return document.querySelector("[data-testid='cover-art-image']")
-      || document.querySelector("[data-testid='now-playing-widget'] img[src*='scdn.co']")
+      || document.querySelector("[data-testid='now-playing-widget-v2'] img[src*='scdn.co']")
+      || document.querySelector("[data-testid^='now-playing-widget'] img[src*='scdn.co']")
+      || document.querySelector("aside[aria-label='Now playing bar'] img[src*='scdn.co']")
       || document.querySelector("aside img[src*='i.scdn.co/image/']")
       || document.querySelector("aside img[src*='scdn.co']")
-      || document.querySelector("[data-testid='now-playing-widget'] img");
+      || document.querySelector("[data-testid^='now-playing-widget'] img");
   }
 
   function preloadCoverColor() {
@@ -929,7 +1136,7 @@
     if (rightSidebar) {
       const targetCheck = findCardsTarget(rightSidebar);
       if (targetCheck && targetCheck.hasNativeLyrics) {
-        removeFallbackUI();
+        dismissFallbackUI();
         return;
       }
 
@@ -1026,7 +1233,7 @@
         topPx = Math.max(0, Math.floor(r.bottom));
       }
     }
-    const bar = document.querySelector("footer[data-testid='now-playing-bar'], .Root__now-playing-bar");
+    const bar = queryFirst(["aside[aria-label='Now playing bar']", "footer[data-testid='now-playing-bar']", "[data-testid='now-playing-bar']", ".Root__now-playing-bar"]);
     if (bar) {
       const r = bar.getBoundingClientRect();
       if (r.height > 20 && r.top > window.innerHeight * 0.5 && r.top <= window.innerHeight) {
@@ -1195,11 +1402,11 @@
     const texts = els.map(getOriginalText);
     const real = texts.filter(isTranslatable);
 
-    if (!els.length || real.length < 3) {
+    if (!els.length || real.length < 2) {
       const rsScope = findRightSidebar();
       const onMainLyrics = !!(window.location && window.location.pathname && window.location.pathname.startsWith("/lyrics"));
       if (hasRealNativeLyrics(onMainLyrics ? document : (rsScope || document))) {
-        removeFallbackUI();
+        dismissFallbackUI();
         return;
       }
       if (state.fallbackLines && state.fallbackLines.length && rsScope) {
@@ -1232,7 +1439,7 @@
               if (extRes.result && extRes.result.lines && extRes.result.lines.length) {
                 const res = extRes.result;
                 renderFallbackLyrics(res.items || [], res.lines, res.source);
-                if (res.lines.length >= 3) {
+                if (res.lines.length >= 2) {
                   scheduleGather(120);
                 }
                 return;
@@ -1252,6 +1459,11 @@
     }
     state.noLyricsTicks = 0;
 
+    // اگر کارت رسمی لایریک اسپاتیفای الان حاضر است اما کارت جایگزین هنوز در صفحه مانده، برش‌دار
+    if (document.getElementById("lyrify-native-card") && hasRealNativeLyrics(findRightSidebar() || document)) {
+      dismissFallbackUI();
+    }
+
     // آهنگ فارسی رد می‌شود — مگر آن‌که کاربر از پاپ‌آپ «ترجمهٔ مجدد» زده باشد
     const forced = state.forceOnce;
     state.forceOnce = false;
@@ -1266,6 +1478,7 @@
     const reqKey = (song.trackId || song.title) + ":" + song.lyricsHash;
     if (reqKey === state.lastReqKey && state.map.size) {
       setStatus("done", true);
+      sweep();
       return;
     }
     state.lastReqKey = reqKey;

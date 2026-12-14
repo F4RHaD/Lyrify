@@ -9,8 +9,7 @@
   display: block;
   direction: rtl;
   unicode-bidi: isolate;
-  text-align: inherit;        /* fallback */
-  text-align: match-parent;   /* هم‌تراز با خط اصلی، متن راست‌به‌چپ */
+  text-align: left;
   font-family: "Vazirmatn", "Segoe UI", Tahoma, "Iranian Sans", sans-serif;
   font-size: 0.78em;
   font-weight: 400;
@@ -21,6 +20,26 @@
   user-select: text;
   -webkit-user-select: text;
   cursor: text;
+}
+
+.fal-translation.fal-rtl-line {
+  text-align: right;
+}
+
+[data-testid='lyrics-npv-section'] [data-fa-text],
+[data-testid='lyrics-line'][data-fa-text] {
+  white-space: normal !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  -webkit-line-clamp: unset !important;
+}
+
+[data-testid='lyrics-npv-section'] [data-fa-text] .fal-translation {
+  width: 100%;
+  flex-basis: 100%;
+  flex-shrink: 0;
+  white-space: normal;
 }
 
 /* دکمهٔ شناور وضعیت/کنترل */
@@ -328,9 +347,12 @@
   direction: rtl !important;
   unicode-bidi: isolate !important;
   text-align: left !important;
-  text-align: match-parent !important;
   color: inherit !important;
   opacity: 0.85 !important;
+}
+
+.lyrify-line-item .fal-translation.fal-rtl-line {
+  text-align: right !important;
 }
 
 .lyrify-line-item.fal-active .fal-translation {
@@ -478,6 +500,9 @@
   direction: rtl !important;
   unicode-bidi: isolate !important;
   text-align: left !important;
-  text-align: match-parent !important;
   color: inherit !important;
+}
+
+#lyrify-full-view .lyrify-full-line .fal-translation.fal-rtl-line {
+  text-align: right !important;
 }
