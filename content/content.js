@@ -257,7 +257,8 @@
     errorText: "",
     errorUntil: 0,
     noLyricsTicks: 0,
-    forceOnce: false,      // ترجمهٔ اجباری: پرچم «ترجمهٔ مجدد» از پاپ‌آپ
+    forceOnce: false,      // ترجمهٔ اجباری: پرچم «ترجمهٔ مجدد» از پاپ‌آپ (عبور از تشخیص فارسی)
+    forceRetranslate: false, // عبور از کشِ background هنگام «ترجمهٔ مجدد»
     inflightSong: null,    // آهنگی که درخواستش در جریان است (برای لغو)
     gatherTimer: 0, sweepTimer: 0,
     fallbackCheckedSig: "",
@@ -422,14 +423,19 @@
     const text = getOriginalText(el);
     const h = text ? hashStr(text) : "";
     const existing = el.querySelector(":scope > .fal-translation");
-    if (el.dataset.faText === h && existing) return; // همین خط قبلاً تزریق شده
+    const fa = text ? state.map.get(text) : undefined;
+    if (fa === undefined) {
+      if (existing) existing.remove();
+      delete el.dataset.faText;
+      return;
+    }
+    if (el.dataset.faText === h && existing) {
+      if (existing.textContent !== fa) existing.textContent = fa;
+      return; // همان خط با ترجمهٔ به‌روز قبلاً تزریق شده
+    }
 
     if (existing) existing.remove();
     el.dataset.faText = h;
-    if (!text) return;
-
-    const fa = state.map.get(text);
-    if (fa === undefined) return; // هنوز ترجمه‌اش نرسیده
 
     const div = document.createElement("div");
     div.className = "fal-translation";
@@ -1195,6 +1201,7 @@
       if (colors.activeColor) fullView.style.setProperty("--lyrics-color-active", colors.activeColor);
       if (colors.passedColor) fullView.style.setProperty("--lyrics-color-passed", colors.passedColor);
     }
+    placeToggleButton();
   }
 
   function findCoverImageEl() {
@@ -1558,6 +1565,7 @@
     state.errorUntil = 0;
     state.noLyricsTicks = 0;
     state.forceOnce = false;
+    state.forceRetranslate = false;
     state.fallbackItems = [];
     state.fallbackLines = [];
     state.fallbackCheckedSig = "";
@@ -1685,13 +1693,15 @@
     state.busy = true;
     setStatus("busy", linesToSend.length);
     state.inflightSong = song;
+    const forceRetranslate = !!state.forceRetranslate;
+    state.forceRetranslate = false;
     let wdTimer = 0;
     try {
       const watchdog = new Promise((_, rej) => {
         wdTimer = setTimeout(() => rej(new Error("watchdog")), 24000);
       });
       const r = await Promise.race([
-        sendMessage({ type: "translate", song, lines: linesToSend }),
+        sendMessage({ type: "translate", song, lines: linesToSend, force: forceRetranslate }),
         watchdog
       ]);
       if (myGen !== state.songGen) return;
@@ -1770,10 +1780,58 @@
     return best;
   }
 
+  function parseRgbTuple(str) {
+    if (!str || typeof str !== "string") return null;
+    const s = str.trim();
+    const m = s.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/i);
+    if (m) {
+      const alpha = m[4] !== undefined ? (m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4])) : 1;
+      if (alpha <= 0.05) return null;
+      return [Number(m[1]), Number(m[2]), Number(m[3])];
+    }
+    const hx = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (hx) {
+      let h = hx[1];
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+    return null;
+  }
+
+  function syncBtnCardTheme(b) {
+    if (!b) return;
+    if (activeBtnMode !== "fal-mode-docked") {
+      b.classList.remove("fal-on-light");
+      return;
+    }
+    let rgb = null;
+    let node = b.parentElement;
+    for (let i = 0; i < 8 && node && node !== document.documentElement; i++) {
+      try {
+        const cs = window.getComputedStyle(node);
+        const bgCol = parseRgbTuple(cs.backgroundColor);
+        if (bgCol) { rgb = bgCol; break; }
+        const cssVar = parseRgbTuple(cs.getPropertyValue("--lyrics-color-background"));
+        if (cssVar) { rgb = cssVar; break; }
+      } catch (e) {}
+      node = node.parentElement;
+    }
+    if (!rgb && state.extractedCardColor) {
+      rgb = parseRgbTuple(state.extractedCardColor);
+    }
+    if (rgb) {
+      const lum = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+      b.classList.toggle("fal-on-light", lum >= 155);
+    } else {
+      b.classList.remove("fal-on-light");
+    }
+  }
+
   function applyBtnModeClass(b, mode) {
     activeBtnMode = mode;
     b.classList.remove("fal-mode-docked", "fal-mode-float-bl", "fal-mode-full");
     b.classList.add(mode);
+    syncBtnCardTheme(b);
   }
 
   function placeToggleButton(btnArg) {
@@ -1909,7 +1967,8 @@
     state.status = kind;
     const b = document.getElementById("fal-btn") || toggleBtnEl;
     if (!b) return;
-    b.className = "fal-" + kind + " " + activeBtnMode;
+    const isOnLight = b.classList.contains("fal-on-light");
+    b.className = "fal-" + kind + " " + activeBtnMode + (isOnLight ? " fal-on-light" : "");
     const hasLines = !!gatherSourceEls().length;
     b.classList.toggle("fal-idlepage", !hasLines && kind !== "searching" && kind !== "error");
     if (kind === "busy") {
@@ -1940,18 +1999,37 @@
     placeToggleButton(b);
   }
 
+  function triggerRetranslate(opts) {
+    const o = opts || {};
+    state.songGen++;
+    state.busy = false;
+    if (state.inflightSong) {
+      try { sendMessage({ type: "abort", song: state.inflightSong }).catch(() => {}); } catch (e) {}
+      state.inflightSong = null;
+    }
+    state.map = new Map();
+    clearInjected();
+    state.errorText = "";
+    state.errorUntil = 0;
+    state.lastReqKey = "";
+    state.fallbackCheckedSig = "";
+    state.noLyricsTicks = 0;
+    state.forceOnce = o.forceLang !== false;
+    state.forceRetranslate = o.bypassCache !== false;
+    setStatus("idle");
+    scheduleGather(60);
+  }
+
   /* ---------------- پیام از popup ---------------- */
 
   api.runtime.onMessage.addListener((msg) => {
     if (!msg || !msg.type) return;
     if (msg.type === "retranslate") {
-      state.errorUntil = 0;
-      state.lastReqKey = "";
-      state.fallbackCheckedSig = "";
-      state.status = "idle";
-      state.noLyricsTicks = 0;
-      state.forceOnce = true; // حتی اگر فارسی/عربی تشخیص داده شود، ترجمه کن
-      scheduleGather(100);
+      if (!state.settings.enabled) {
+        state.settings.enabled = true;
+        try { sendMessage({ type: "saveSettings", patch: { enabled: true } }).catch(() => {}); } catch (e) {}
+      }
+      triggerRetranslate({ forceLang: true, bypassCache: true });
       return Promise.resolve({ ok: true });
     }
     if (msg.type === "getContentState") {
@@ -1980,15 +2058,31 @@
     try {
       api.storage.onChanged.addListener((changes, area) => {
         if (area !== "local" || !changes.settings) return;
-        const prevEnabled = !!state.settings.enabled;
-        state.settings = changes.settings.newValue || state.settings;
-        if (!prevEnabled && state.settings.enabled) {
-          enableTranslationNow();
-        } else if (prevEnabled && !state.settings.enabled) {
+        const prev = state.settings || {};
+        const next = changes.settings.newValue || prev;
+        const prevEnabled = !!prev.enabled;
+        const modelOrStyleChanged =
+          (prev.provider || "") !== (next.provider || "") ||
+          (prev.model || "") !== (next.model || "") ||
+          (prev.baseUrl || "") !== (next.baseUrl || "") ||
+          (prev.style || "poetic") !== (next.style || "poetic") ||
+          (prev.targetLang || "fa") !== (next.targetLang || "fa");
+        state.settings = next;
+        if (!prevEnabled && next.enabled) {
+          if (modelOrStyleChanged) {
+            triggerRetranslate({ forceLang: false, bypassCache: false });
+          } else {
+            enableTranslationNow();
+          }
+        } else if (prevEnabled && !next.enabled) {
           clearInjected();
           setStatus("off");
-        } else if (state.settings.enabled) {
-          sweep();
+        } else if (next.enabled) {
+          if (modelOrStyleChanged) {
+            triggerRetranslate({ forceLang: false, bypassCache: false });
+          } else {
+            sweep();
+          }
         }
       });
     } catch (e) { /* Chrome-compat */ }

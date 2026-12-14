@@ -72,7 +72,7 @@
   cursor: inherit;
 }
 
-/* دکمهٔ وضعیت/کنترل (شناور پایین سمت چپ یا چسبیده کنار کلمهٔ Lyrics در سایدبار) */
+/* دکمهٔ وضعیت/کنترل (هماهنگ با رابط اسپاتیفای و پس‌زمینهٔ رنگارنگ کاور آهنگ) */
 #fal-btn {
   position: fixed;
   bottom: 102px;
@@ -80,22 +80,28 @@
   right: auto;
   z-index: 2147483000;
   direction: rtl;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
   font-size: 12px;
+  font-weight: 500;
   line-height: 1;
-  color: #fff;
-  background: rgba(18, 18, 18, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.94);
+  background: rgba(24, 24, 24, 0.78);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
-  padding: 8px 13px;
+  padding: 7px 12px;
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
-  opacity: 0.92;
-  transition: opacity 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  opacity: 0.94;
+  transition: opacity 0.18s ease, background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 
 #fal-btn.fal-mode-float-bl {
@@ -112,6 +118,8 @@
   left: 20px !important;
   right: auto !important;
   z-index: 2147482500 !important;
+  background: rgba(0, 0, 0, 0.34) !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
 }
 
 #fal-btn.fal-mode-docked {
@@ -127,8 +135,17 @@
   margin-inline-start: 6px !important;
   flex-shrink: 0 !important;
   vertical-align: middle !important;
-  background: rgba(0, 0, 0, 0.42) !important;
-  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  color: rgba(255, 255, 255, 0.94) !important;
+  background: rgba(0, 0, 0, 0.24) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: blur(8px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+}
+
+#fal-btn.fal-mode-docked.fal-on-light {
+  color: rgba(18, 18, 18, 0.92) !important;
+  background: rgba(255, 255, 255, 0.28) !important;
+  border-color: rgba(0, 0, 0, 0.18) !important;
 }
 
 .fal-npv-header-row {
@@ -139,43 +156,83 @@
 }
 
 #fal-btn:hover {
-  opacity: 1;
-  border-color: #1ed760;
+  opacity: 1 !important;
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(255, 255, 255, 0.38) !important;
+  color: #ffffff !important;
+}
+
+#fal-btn.fal-mode-docked.fal-on-light:hover {
+  background: rgba(0, 0, 0, 0.14) !important;
+  border-color: rgba(0, 0, 0, 0.32) !important;
+  color: #000000 !important;
 }
 
 #fal-btn.fal-idlepage {
-  opacity: 0.45;
+  opacity: 0.55;
 }
 
-#fal-btn.fal-busy {
-  border-color: #1ed760;
-  color: #1ed760;
-}
-
-#fal-btn.fal-busy::before {
+#fal-btn::before {
   content: "";
   display: inline-block;
-  width: 9px;
-  height: 9px;
-  margin-inline-end: 6px;
-  border: 2px solid rgba(30, 215, 96, 0.35);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+#fal-btn.fal-on-light::before {
+  background: rgba(0, 0, 0, 0.38);
+}
+
+#fal-btn.fal-done::before {
+  background: #1ed760;
+}
+
+#fal-btn.fal-on-light.fal-done::before {
+  background: #128a3d;
+}
+
+#fal-btn.fal-off {
+  opacity: 0.72;
+}
+
+#fal-btn.fal-off::before {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+#fal-btn.fal-busy::before,
+#fal-btn.fal-searching::before {
+  width: 8px;
+  height: 8px;
+  background: transparent;
+  border: 2px solid rgba(255, 255, 255, 0.32);
   border-top-color: #1ed760;
   border-radius: 50%;
-  vertical-align: -1px;
   animation: fal-spin 0.9s linear infinite;
 }
 
-#fal-btn.fal-done {
-  color: #1ed760;
+#fal-btn.fal-on-light.fal-busy::before,
+#fal-btn.fal-on-light.fal-searching::before {
+  border-color: rgba(0, 0, 0, 0.22);
+  border-top-color: #128a3d;
+}
+
+#fal-btn.fal-notfound::before {
+  background: #f5b942;
 }
 
 #fal-btn.fal-error {
-  border-color: #e91429;
-  color: #ff8a92;
+  border-color: rgba(233, 20, 41, 0.55) !important;
+}
+
+#fal-btn.fal-error::before {
+  background: #ff6b78;
 }
 
 #fal-btn.fal-persian {
-  opacity: 0.6;
+  opacity: 0.68;
 }
 
 @keyframes fal-spin {

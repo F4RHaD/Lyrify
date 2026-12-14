@@ -13,7 +13,13 @@ function sendMessage(msg) {
 
 async function activeSpotifyTab() {
   const tabs = await api.tabs.query({ active: true, currentWindow: true });
-  return tabs && tabs.length ? tabs[0] : null;
+  const active = tabs && tabs.length ? tabs[0] : null;
+  if (active && active.url && active.url.includes("open.spotify.com")) return active;
+  try {
+    const spTabs = await api.tabs.query({ url: "*://open.spotify.com/*" });
+    if (spTabs && spTabs.length) return spTabs[0];
+  } catch (e) {}
+  return active;
 }
 
 const STATUS_FA = {
@@ -26,6 +32,8 @@ const STATUS_FA = {
   error: "خطا در ترجمه",
   off: "ترجمه خاموش است"
 };
+
+let pollTimer = 0;
 
 async function refreshState() {
   try {
@@ -58,11 +66,13 @@ async function refreshState() {
         $("songTitle").textContent = r.title || "";
         $("songArtist").textContent = r.artist || "";
         if (r.translated) $("songArtist").textContent += " (" + r.translated + " خط ترجمه‌شده)";
+        return r.status;
       }
     }
   } catch (e) {
     $("statusLine").textContent = "برگهٔ فعال Spotify نیست";
   }
+  return "";
 }
 
 $("enabled").addEventListener("change", async () => {
@@ -72,13 +82,26 @@ $("enabled").addEventListener("change", async () => {
 });
 
 $("retranslate").addEventListener("click", async () => {
+  const btn = $("retranslate");
+  btn.disabled = true;
+  clearInterval(pollTimer);
   try {
     const tab = await activeSpotifyTab();
-    if (tab && tab.id != null) {
-      await api.tabs.sendMessage(tab.id, { type: "retranslate" });
-    }
-    setTimeout(refreshState, 800);
+    if (!tab || tab.id == null) throw new Error("no-tab");
+    $("statusLine").textContent = "در حال ترجمهٔ مجدد...";
+    $("statusLine").className = "status";
+    await api.tabs.sendMessage(tab.id, { type: "retranslate" });
+    let tries = 0;
+    pollTimer = setInterval(async () => {
+      tries++;
+      const st = await refreshState();
+      if (tries >= 20 || (st && st !== "busy" && st !== "idle" && st !== "searching")) {
+        clearInterval(pollTimer);
+        btn.disabled = false;
+      }
+    }, 600);
   } catch (e) {
+    btn.disabled = false;
     $("statusLine").textContent = "برگهٔ فعال Spotify نیست";
     $("statusLine").className = "status bad";
   }

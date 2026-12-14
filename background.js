@@ -486,13 +486,20 @@ function abortSong(song) {
   return n;
 }
 
-async function translateTrack(song, lines) {
+async function translateTrack(song, lines, opts) {
+  const force = !!(opts && opts.force);
   const settings = await getSettings();
-  const key = songKey(song) + ":" + settings.provider + ":" + (settings.model || (PROVIDERS[settings.provider] || PROVIDERS.custom).models[0]);
-  const cached = await cacheGet(key, settings);
-  if (cached) return { fromCache: true, lines: cached };
+  const activeModel = settings.model || ((PROVIDERS[settings.provider] || PROVIDERS.custom).models[0] || "");
+  const key = songKey(song) + ":" + settings.provider + ":" + activeModel + ":" + (settings.style || "poetic") + ":" + (settings.targetLang || "fa");
+  if (!force) {
+    const cached = await cacheGet(key, settings);
+    if (cached) return { fromCache: true, lines: cached };
+  }
   const existing = inflight.get(key);
-  if (existing) return existing.promise;
+  if (existing) {
+    if (!force) return existing.promise;
+    try { existing.ctl.abort(); } catch (e) {}
+  }
 
   const ctl = new AbortController();
   const deadlineMs = (typeof settings.deadlineMs === "number" && settings.deadlineMs > 0) ? settings.deadlineMs : 300000;
@@ -531,7 +538,10 @@ async function translateTrack(song, lines) {
     }
     await cacheSet(key, out, settings);
     return { fromCache: false, lines: out };
-  })().finally(() => { inflight.delete(key); });
+  })().finally(() => {
+    const cur = inflight.get(key);
+    if (cur && cur.promise === p) inflight.delete(key);
+  });
 
   inflight.set(key, { promise: p, ctl, song });
   return p;
@@ -1016,7 +1026,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     try {
       switch (msg && msg.type) {
         case "translate": {
-          const r = await translateTrack(msg.song, msg.lines);
+          const r = await translateTrack(msg.song, msg.lines, { force: !!msg.force });
           sendResponse({ ok: true, fromCache: r.fromCache, lines: r.lines });
           break;
         }
