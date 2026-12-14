@@ -1,4 +1,4 @@
-/* ترانه‌یاب — TaraneYab
+/* Lyrify
  * content.js: هوک پنل لایریک وب‌پلیر Spotify و تزریق ترجمهٔ فارسی
  * دقیقاً زیر خط اصلی. منطق ترجمه و کش در background.js است.
  *
@@ -985,7 +985,7 @@
     full.id = "lyrify-full-view";
     full.innerHTML = `
       <div class="lyrify-full-topbar">
-        <div class="lyrify-full-source">Lyrics<span>(${state.fallbackSource || "LRCLIB"})</span></div>
+        <div class="lyrify-full-source">Lyrics<span></span></div>
         <div class="lyrify-full-controls">
           <button class="lyrify-fullscreen-btn" type="button" title="تمام‌صفحه">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -997,6 +997,8 @@
       </div>
       <div class="lyrify-full-inner"></div>
     `;
+    const srcSpan = full.querySelector(".lyrify-full-source span");
+    if (srcSpan) srcSpan.textContent = "(" + (state.fallbackSource || "LRCLIB") + ")";
     document.body.appendChild(full);
 
     updateFullViewBounds(full);
@@ -1229,7 +1231,7 @@
     b.id = "fal-btn";
     b.type = "button";
     b.dir = "rtl";
-    b.title = "ترانه‌یاب";
+    b.title = "Lyrify";
     b.addEventListener("click", onButtonClick);
     document.documentElement.appendChild(b);
     setStatus(state.status);

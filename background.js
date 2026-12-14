@@ -1,4 +1,4 @@
-/* ترانه‌یاب — TaraneYab
+/* Lyrify
  * background.js: کش LRU، صف نرخ درخواست، ساخت پرامپت، و ارتباط با
  * پرووایدرهای OpenAI-سازگار (Groq / OpenRouter / Cerebras / ...).
  * منطق ترجمه فقط اینجاست؛ content script فقط DOM را هوک می‌کند.
@@ -328,7 +328,7 @@ async function callProvider(settings, messages, opts) {
   };
   if (settings.provider === "openrouter") {
     headers["HTTP-Referer"] = "https://open.spotify.com";
-    headers["X-Title"] = "TaraneYab";
+    headers["X-Title"] = "Lyrify";
   }
 
   const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : 1200;

@@ -25,15 +25,15 @@ jobs:
       - name: Build zip
         run: |
           VERSION="$(python3 -c "import json; print(json.load(open('manifest.json'))['version'])")"
-          zip -r "taraneyab-${VERSION}.zip" manifest.json background.js shared content options popup icons README.md
-          ls -la "taraneyab-${VERSION}.zip"
+          zip -r "lyrify-${VERSION}.zip" manifest.json background.js shared content options popup icons README.md
+          ls -la "lyrify-${VERSION}.zip"
 
       - name: Create release and upload asset
         uses: softprops/action-gh-release@v2
         with:
-          name: "ترانه‌یاب ${{ github.ref_name }}"
+          name: "Lyrify ${{ github.ref_name }}"
           body: |
             بیلد آمادهٔ نصب: فایل zip پیوست را دانلود و مطابق README نصب کن.
 
             تغییرات این نسخه در بخش «تاریخچهٔ تغییرات» [README](https://github.com/F4RHaD/Lyrify/blob/main/README.md) آمده است.
-          files: taraneyab-*.zip
+          files: lyrify-*.zip

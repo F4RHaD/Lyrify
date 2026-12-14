@@ -1,4 +1,4 @@
-/* ترانه‌یاب — منطق popup */
+/* Lyrify — منطق popup */
 "use strict";
 
 const api = (typeof browser !== "undefined") ? browser : chrome;

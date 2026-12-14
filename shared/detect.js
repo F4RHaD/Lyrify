@@ -1,4 +1,4 @@
-/* ترانه‌یاب — TaraneYab
+/* Lyrify
  * shared/detect.js: تشخیص این‌که متن لایریک از پیش فارسی است (تا ترجمه نشود).
  * این فایل هم به‌عنوان content script بارگذاری می‌شود و هم در تست‌های Node
  * (از طریق globalThis.TYshared) استفاده می‌شود.

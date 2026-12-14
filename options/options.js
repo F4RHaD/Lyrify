@@ -1,4 +1,4 @@
-/* ترانه‌یاب — منطق صفحهٔ تنظیمات */
+/* Lyrify — منطق صفحهٔ تنظیمات */
 "use strict";
 
 const api = (typeof browser !== "undefined") ? browser : chrome;
