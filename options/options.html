@@ -30,15 +30,18 @@
         <span class="hint" id="keyHint"></span>
       </label>
 
-      <label class="field">
-        <span>شناسهٔ مدل</span>
+      <div class="field" id="modelField">
+        <label class="field-label" for="model">مدل ترجمه</label>
         <div class="row">
-          <input id="model" list="modelList" placeholder="پیش‌فرض پرووایدر" autocomplete="off" spellcheck="false">
-          <datalist id="modelList"></datalist>
+          <div class="combo-wrap" id="modelCombo">
+            <input id="model" type="text" dir="ltr" placeholder="جستجو یا انتخاب مدل..." autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false">
+            <button id="modelToggle" type="button" class="combo-chevron" title="فهرست مدل‌ها" aria-label="باز کردن فهرست مدل‌ها">▾</button>
+            <div id="modelDropdown" class="combo-list hidden" role="listbox"></div>
+          </div>
           <button id="fetchModels" type="button" class="mini">بارگیری مدل‌ها</button>
         </div>
-        <span class="hint">اگر مطمئن نیستی، «بارگیری مدل‌ها» را بزن تا فهرست واقعی این حساب فهرست شود و یکی را انتخاب کن.</span>
-      </label>
+        <div class="model-meta" id="modelMeta"></div>
+      </div>
 
       <label class="field hidden" id="baseUrlField">
         <span>آدرس سرور (Base URL)</span>
@@ -91,11 +94,23 @@
     </section>
 
     <section class="card">
-      <h2>پرووایدر لایریک جایگزین</h2>
-      <p class="sub">در صورت نبود لیریک در اسپاتیفای، افزونه متن آهنگ را از LRCLIB می‌گیرد و در قالب اسپاتیفای نمایش می‌دهد.</p>
+      <h2>منابع لایریک جایگزین</h2>
+      <p class="sub">در صورت نبود لیریک رسمی در اسپاتیفای، افزونه به‌ترتیب از منابع تیک‌خورده متن آهنگ را می‌گیرد.</p>
       <label class="check">
         <input type="checkbox" id="lrclibEnabled" checked>
-        <span>LRCLIB (منبع‌باز، رایگان و هماهنگ با زمان پخش)</span>
+        <span>LRCLIB — منبع‌باز، رایگان و هماهنگ با زمان پخش</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="neteaseEnabled" checked>
+        <span>NetEase Music — آرشیو گستردهٔ بین‌المللی و هماهنگ با زمان پخش</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="kugouEnabled" checked>
+        <span>KuGou Lyrics — پایگاه بزرگ لایریک زمان‌بندی‌شده</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="lyricsOvhEnabled" checked>
+        <span>Lyrics.ovh — پشتیبان متن کامل ترانه</span>
       </label>
     </section>
 
@@ -105,10 +120,17 @@
         <input type="checkbox" id="cacheEnabled">
         <span>فعال — ترجمهٔ هر آهنگ فقط یک‌بار از API گرفته و ذخیره می‌شود</span>
       </label>
-      <label class="field">
-        <span>حداکثر آهنگ‌های کش‌شده</span>
-        <input id="cacheMax" type="number" min="20" max="5000" step="20">
-      </label>
+      <div class="field">
+        <label class="field-label" for="cacheMaxValue">حداکثر حجم کش</label>
+        <div class="row cache-row">
+          <input id="cacheMaxValue" type="number" min="1" max="512000" step="1">
+          <select id="cacheMaxUnit">
+            <option value="KB">کیلوبایت (KB)</option>
+            <option value="MB">مگابایت (MB)</option>
+          </select>
+        </div>
+        <span class="hint">پیش‌فرض ۲ مگابایت است؛ پس از پرشدن، قدیمی‌ترین آهنگ‌ها خودکار حذف می‌شوند.</span>
+      </div>
       <div class="row">
         <button id="clearCache" type="button" class="mini">پاک‌کردن کش</button>
         <span class="hint" id="cacheStatsOut"></span>

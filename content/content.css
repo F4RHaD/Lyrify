@@ -72,21 +72,22 @@
   cursor: inherit;
 }
 
-/* دکمهٔ شناور وضعیت/کنترل */
+/* دکمهٔ وضعیت/کنترل (شناور پایین سمت چپ یا چسبیده کنار کلمهٔ Lyrics در سایدبار) */
 #fal-btn {
   position: fixed;
-  bottom: 108px;
-  inset-inline-end: 18px;
+  bottom: 102px;
+  left: 18px;
+  right: auto;
   z-index: 2147483000;
   direction: rtl;
-  font-family: "Segoe UI", Tahoma, sans-serif;
+  font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
   font-size: 12px;
   line-height: 1;
   color: #fff;
   background: rgba(18, 18, 18, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 999px;
-  padding: 9px 14px;
+  padding: 8px 13px;
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -95,6 +96,46 @@
   opacity: 0.92;
   transition: opacity 0.15s ease, transform 0.15s ease, border-color 0.15s ease;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+#fal-btn.fal-mode-float-bl {
+  position: fixed !important;
+  bottom: 102px !important;
+  left: 18px !important;
+  right: auto !important;
+  z-index: 2147483000 !important;
+}
+
+#fal-btn.fal-mode-full {
+  position: fixed !important;
+  bottom: calc(var(--lyrify-full-bottom, 0px) + 18px) !important;
+  left: 20px !important;
+  right: auto !important;
+  z-index: 2147482500 !important;
+}
+
+#fal-btn.fal-mode-docked {
+  position: static !important;
+  bottom: auto !important;
+  left: auto !important;
+  right: auto !important;
+  padding: 4px 10px !important;
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+  max-width: 155px !important;
+  box-shadow: none !important;
+  margin-inline-start: 6px !important;
+  flex-shrink: 0 !important;
+  vertical-align: middle !important;
+  background: rgba(0, 0, 0, 0.42) !important;
+  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+}
+
+.fal-npv-header-row {
+  display: inline-flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
 }
 
 #fal-btn:hover {
@@ -141,15 +182,16 @@
   to { transform: rotate(360deg); }
 }
 
-/* پیام خطای خوانا (به‌جای پنهان‌ماندن در tooltip دکمه) */
+/* پیام خطای خوانا (پایین سمت چپ) */
 #fal-toast {
   position: fixed;
-  bottom: 152px;
-  inset-inline-end: 18px;
+  bottom: 146px;
+  left: 18px;
+  right: auto;
   z-index: 2147483100;
   direction: rtl;
   unicode-bidi: isolate;
-  font-family: "Segoe UI", Tahoma, sans-serif;
+  font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
   font-size: 12px;
   line-height: 1.7;
   color: #ffb3b8;
@@ -172,17 +214,19 @@
 @media (max-width: 640px) {
   #fal-toast {
     bottom: 172px;
-    inset-inline-end: 10px;
+    left: 10px;
+    right: auto;
     max-width: 240px;
   }
 }
 
 @media (max-width: 640px) {
-  #fal-btn {
-    bottom: 128px;
-    inset-inline-end: 10px;
-    font-size: 11px;
-    padding: 8px 11px;
+  #fal-btn.fal-mode-float-bl {
+    bottom: 128px !important;
+    left: 10px !important;
+    right: auto !important;
+    font-size: 11px !important;
+    padding: 8px 11px !important;
   }
 }
 
@@ -241,7 +285,8 @@
 
 #lyrify-native-card .lyrify-card-title-wrap {
   display: flex !important;
-  align-items: baseline !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
   gap: 6px !important;
   min-width: 0 !important;
 }

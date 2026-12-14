@@ -49,7 +49,8 @@ header .sub {
   margin-bottom: 14px;
 }
 
-.field > span:first-child {
+.field > span:first-child,
+.field-label {
   display: block;
   margin-bottom: 6px;
   color: #dcdcdc;
@@ -82,7 +83,146 @@ input:focus, select:focus {
   flex-wrap: wrap;
 }
 
-.row input { flex: 1 1 200px; min-width: 0; }
+.row > input { flex: 1 1 200px; min-width: 0; }
+
+.combo-wrap {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.combo-wrap input {
+  width: 100%;
+  padding-inline-end: 12px;
+  padding-left: 36px;
+}
+
+.combo-chevron {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #b3b3b3;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.combo-chevron:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.combo-chevron:active { transform: translateY(-50%) scale(0.95); }
+
+.combo-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  background: #202020;
+  border: 1px solid #3d3d3d;
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  z-index: 30;
+  padding: 4px;
+}
+
+.combo-item {
+  width: 100%;
+  display: block;
+  text-align: right;
+  background: transparent;
+  color: #e8e8e8;
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.combo-item:hover,
+.combo-item.active {
+  background: rgba(30, 215, 96, 0.14);
+  filter: none;
+}
+
+.combo-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.combo-item-id {
+  direction: ltr;
+  font-size: 0.92em;
+  font-weight: 600;
+  color: #fff;
+  word-break: break-word;
+}
+
+.combo-item-desc {
+  margin-top: 2px;
+  font-size: 0.8em;
+  color: #a4a4a4;
+  line-height: 1.45;
+}
+
+.combo-empty {
+  padding: 10px 12px;
+  font-size: 0.85em;
+  color: #9a9a9a;
+  text-align: center;
+}
+
+.rec-badge {
+  background: rgba(30, 215, 96, 0.18);
+  color: #1ed760;
+  border: 1px solid rgba(30, 215, 96, 0.45);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.72em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.model-meta {
+  margin-top: 8px;
+  font-size: 0.84em;
+  color: #b5b5b5;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.model-rec-pick {
+  align-self: flex-start;
+  background: rgba(30, 215, 96, 0.12);
+  color: #1ed760;
+  border: 1px solid rgba(30, 215, 96, 0.35);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.82em;
+  font-weight: 600;
+}
+
+.cache-row input[type="number"] {
+  flex: 1 1 160px;
+}
+
+.cache-row select {
+  flex: 0 0 150px;
+  width: auto;
+}
 
 .hint {
   display: block;

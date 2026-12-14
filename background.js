@@ -13,59 +13,104 @@ const DEFAULTS = {
   enabled: true,
   provider: "groq",        // groq | openrouter | cerebras | together | gemini | deepseek | mistral | custom
   apiKey: "",
-  model: "",               // خالی = اولین مدل پیشنهادی همان پرووایدر
+  model: "",               // خالی = مدل پیشنهادی همان پرووایدر
   baseUrl: "",             // فقط برای custom
   targetLang: "fa",        // زبان مقصد ترجمه
   style: "poetic",         // poetic | balanced | literal
   cacheEnabled: true,
-  cacheMax: 400,           // حداکثر تعداد آهنگ‌های کش‌شده
+  cacheMaxKB: 2048,        // حداکثر حجم کش بر حسب کیلوبایت (پیش‌فرض ۲ مگابایت)
+  lrclibEnabled: true,
+  neteaseEnabled: true,
+  kugouEnabled: true,
+  lyricsOvhEnabled: true,
   minIntervalMs: 600,      // فاصلهٔ حداقلی بین درخواست‌ها (تنظیم داخلی)
   backoffMs: 1200,         // مکث اولیهٔ تلاش مجدد (تنظیم داخلی)
   retryAfterCapMs: 5000,   // سقف انتظار برای header «Retry-After» (تنظیم داخلی)
-  fetchTimeoutMs: 15000,   // سقف هر تلاش fetch
-  deadlineMs: 60000        // حداکثر زمان کل ترجمهٔ یک آهنگ
+  fetchTimeoutMs: 10000,   // سقف هر تلاش fetch (حداکثر ۱۰ ثانیه)
+  deadlineMs: 30000        // حداکثر زمان کل ترجمهٔ یک آهنگ
 };
 
 const PROVIDERS = {
   groq: {
     label: "Groq — سریع، پلن رایگان",
     base: "https://api.groq.com/openai/v1",
-    models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+    models: ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.1-8b-instant"],
+    modelMeta: {
+      "openai/gpt-oss-120b": { desc: "بسیار روان و دقیق برای ترجمهٔ ادبی روی Groq", recommended: true },
+      "llama-3.3-70b-versatile": { desc: "درک مفهومی قوی و مناسب ترانه‌های اصطلاح‌دار" },
+      "openai/gpt-oss-20b": { desc: "سبک و سریع با مصرف سهمیهٔ کمتر" },
+      "qwen/qwen3.8-27b": { desc: "متعادل و توانمند در چندزبانه‌بودن" },
+      "llama-3.1-8b-instant": { desc: "فوق‌العاده سریع برای خطوط ساده" }
+    }
   },
   openrouter: {
     label: "OpenRouter — مدل‌های پسوند :free",
     base: "https://openrouter.ai/api/v1",
-    models: ["deepseek/deepseek-chat-v3.1:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen3-235b-a22b:free", "mistralai/mistral-small-3.2-24b-instruct:free", "google/gemini-2.0-flash-exp:free", "moonshotai/kimi-k2:free"]
+    models: ["deepseek/deepseek-chat-v3.1:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen3-235b-a22b:free", "mistralai/mistral-small-3.2-24b-instruct:free", "google/gemini-2.0-flash-exp:free", "moonshotai/kimi-k2:free"],
+    modelMeta: {
+      "deepseek/deepseek-chat-v3.1:free": { desc: "رایگان با ترجمهٔ فارسی بسیار طبیعی و شاعرانه", recommended: true },
+      "meta-llama/llama-3.3-70b-instruct:free": { desc: "رایگان، دقیق و پایدار در قالب JSON" },
+      "qwen/qwen3-235b-a22b:free": { desc: "رایگان، هوشمند در استعاره‌ها و زبان‌های مختلف" },
+      "mistralai/mistral-small-3.2-24b-instruct:free": { desc: "رایگان، سبک و پاسخ‌گویی سریع" },
+      "google/gemini-2.0-flash-exp:free": { desc: "رایگان، سریع با پشتیبانی عالی از زبان‌های جهان" },
+      "moonshotai/kimi-k2:free": { desc: "رایگان و توانا در درک متن‌های طولانی" }
+    }
   },
   cerebras: {
     label: "Cerebras — فوق‌سریع، سهمیهٔ رایگان روزانه",
     base: "https://api.cerebras.ai/v1",
-    models: ["llama-3.3-70b", "qwen-3-32b", "gpt-oss-120b", "llama3.1-8b"]
+    models: ["llama-3.3-70b", "qwen-3-32b", "gpt-oss-120b", "llama3.1-8b"],
+    modelMeta: {
+      "llama-3.3-70b": { desc: "پاسخ آنی با کیفیت ادبی عالی روی Cerebras", recommended: true },
+      "qwen-3-32b": { desc: "سریع و دقیق برای زبان‌های آسیایی و اروپایی" },
+      "gpt-oss-120b": { desc: "مدل بزرگ با لحن شاعرانهٔ قوی" },
+      "llama3.1-8b": { desc: "حداکثر سرعت و کمترین تأخیر" }
+    }
   },
   together: {
     label: "Together AI",
     base: "https://api.together.xyz/v1",
-    models: ["meta-llama/Llama-3.3-70B-Instruct-Turbo", "Qwen/Qwen2.5-72B-Instruct-Turbo", "deepseek-ai/DeepSeek-V3"]
+    models: ["meta-llama/Llama-3.3-70B-Instruct-Turbo", "Qwen/Qwen2.5-72B-Instruct-Turbo", "deepseek-ai/DeepSeek-V3"],
+    modelMeta: {
+      "meta-llama/Llama-3.3-70B-Instruct-Turbo": { desc: "نسخهٔ توربو با تعادل عالی سرعت و کیفیت", recommended: true },
+      "Qwen/Qwen2.5-72B-Instruct-Turbo": { desc: "دقیق در ترجمهٔ چندزبانه و حفظ ساختار" },
+      "deepseek-ai/DeepSeek-V3": { desc: "ترجمهٔ ادبی قوی و طبیعی" }
+    }
   },
   gemini: {
     label: "Google Gemini — کلید رایگان AI Studio",
     base: "https://generativelanguage.googleapis.com/v1beta/openai",
-    models: ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]
+    models: ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"],
+    modelMeta: {
+      "gemini-flash-lite-latest": { desc: "سریع‌ترین و کم‌تأخیرترین مدل جمنای — بهترین عملکرد و سرعت در تست واقعی", recommended: true },
+      "gemini-2.5-flash-lite": { desc: "نسخهٔ پایدار و سبک ۲.۵ — مناسب پلن رایگان با مصرف سهمیهٔ پایین" },
+      "gemini-2.5-flash": { desc: "کیفیت ادبی و استعارهٔ بالاتر؛ کمی کندتر از Flash Lite" },
+      "gemini-flash-latest": { desc: "آخرین نسخهٔ Flash استاندارد — متعادل بین سرعت و عمق" },
+      "gemini-2.0-flash": { desc: "نسخهٔ قبلی Flash — سریع و آزموده‌شده" }
+    }
   },
   deepseek: {
     label: "DeepSeek",
     base: "https://api.deepseek.com/v1",
-    models: ["deepseek-chat"]
+    models: ["deepseek-chat"],
+    modelMeta: {
+      "deepseek-chat": { desc: "مدل اصلی DeepSeek-V3 — فارسی بسیار روان و طبیعی", recommended: true }
+    }
   },
   mistral: {
     label: "Mistral",
     base: "https://api.mistral.ai/v1",
-    models: ["mistral-small-latest", "mistral-large-latest"]
+    models: ["mistral-small-latest", "mistral-large-latest"],
+    modelMeta: {
+      "mistral-small-latest": { desc: "سریع، کم‌هزینه و مناسب ترجمهٔ خطوط کوتاه", recommended: true },
+      "mistral-large-latest": { desc: "مدل بزرگ‌تر با ظرافت معنایی بالاتر" }
+    }
   },
   custom: {
     label: "سرور OpenAI-سازگار سفارشی (مثل llama-server لوکال)",
     base: "",
-    models: []
+    models: [],
+    modelMeta: {}
   }
 };
 
@@ -205,18 +250,30 @@ async function cacheGet(key, settings) {
   });
 }
 
+function jsonByteSize(obj) {
+  const str = JSON.stringify(obj || {});
+  try {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(str).length;
+  } catch (e) {}
+  return str.length * 2;
+}
+
 async function cacheSet(key, lines, settings) {
   if (!settings.cacheEnabled) return;
   return withCache(async () => {
     const g = await storageGet(CACHE_KEY);
     const all = (g && g[CACHE_KEY]) || {};
     all[key] = { t: Date.now(), lines };
-    const keys = Object.keys(all);
-    if (keys.length > settings.cacheMax) {
-      keys
-        .sort((a, b) => all[a].t - all[b].t)
-        .slice(0, keys.length - settings.cacheMax)
-        .forEach((k) => delete all[k]);
+    const maxKB = (typeof settings.cacheMaxKB === "number" && settings.cacheMaxKB > 0)
+      ? settings.cacheMaxKB
+      : DEFAULTS.cacheMaxKB;
+    const maxBytes = maxKB * 1024;
+    if (jsonByteSize(all) > maxBytes) {
+      const sorted = Object.keys(all).sort((a, b) => (all[a].t || 0) - (all[b].t || 0));
+      for (let i = 0; i < sorted.length && jsonByteSize(all) > maxBytes; i++) {
+        if (sorted[i] === key && i < sorted.length - 1) continue;
+        delete all[sorted[i]];
+      }
     }
     await storageSet({ [CACHE_KEY]: all });
   });
@@ -227,7 +284,8 @@ async function cacheStats() {
   const all = (g && g[CACHE_KEY]) || {};
   const count = Object.keys(all).length;
   const songs = Object.keys(all).filter((k) => k.startsWith("id:")).length;
-  return { count, songs };
+  const bytes = count ? jsonByteSize(all) : 0;
+  return { count, songs, bytes };
 }
 
 /* ---------------- ساخت پرامپت ---------------- */
@@ -333,7 +391,7 @@ async function callProvider(settings, messages, opts) {
 
   const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : 1200;
   const raCap = (typeof settings.retryAfterCapMs === "number" && settings.retryAfterCapMs > 0) ? settings.retryAfterCapMs : 5000;
-  const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : 15000;
+  const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : 10000;
   let lastErr = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (o.signal && o.signal.aborted) throw new Error("canceled");
@@ -532,11 +590,11 @@ function pickBestLrclibMatch(list, title, artist) {
   return best;
 }
 
-async function fetchWithTimeout(url, ms) {
+async function fetchWithTimeout(url, ms, initOpts) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
-    return await fetch(url, { signal: ctl.signal });
+    return await fetch(url, Object.assign({}, initOpts || {}, { signal: ctl.signal }));
   } finally {
     clearTimeout(timer);
   }
@@ -553,27 +611,34 @@ function primaryArtist(a) {
   return (a || "").split(/\s*[,&×]\s*|\s+(?:feat\.?|ft\.?|with)\s+/i)[0].trim();
 }
 
-async function fetchLyricsFromProviders(song, settings) {
-  const title = (song && song.title) || "";
-  const artist = (song && song.artist) || "";
-  if (!title) return null;
+function decodeBase64Utf8(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (typeof TextDecoder !== "undefined") return new TextDecoder("utf-8").decode(bytes);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
+  return decodeURIComponent(escape(out));
+}
 
-  const cacheKey = normalizeMatch(artist) + "|" + normalizeMatch(title);
-  if (lyricsMemCache.has(cacheKey)) {
-    return lyricsMemCache.get(cacheKey);
+function cleanCreditLines(parsed) {
+  if (!parsed || !parsed.lines.length) return parsed;
+  const creditRe = /^(?:作词|作曲|编曲|制作|ti:|ar:|al:|by:|offset:|lyrics?\s*[:\-])/i;
+  const items = [];
+  const lines = [];
+  for (let i = 0; i < parsed.items.length; i++) {
+    const it = parsed.items[i];
+    const clean = (it.text || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+    if (!clean) continue;
+    if (i < 4 && (creditRe.test(clean) || /^\[?(?:作词|作曲|编曲)/.test(clean))) continue;
+    items.push({ time: it.time, text: clean });
+    lines.push(clean);
   }
+  return { items, lines };
+}
 
-  function cacheHit(out) {
-    if (lyricsMemCache.size > 80) lyricsMemCache.delete(lyricsMemCache.keys().next().value);
-    lyricsMemCache.set(cacheKey, out);
-    return out;
-  }
-
-  if (settings.lrclibEnabled === false) {
-    return { result: null, disabled: true };
-  }
-
-  let hadNetworkError = false;
+async function fetchFromLrclib(title, artist) {
+  let hadNetErr = false;
   try {
     let url = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(artist)}&track_name=${encodeURIComponent(title)}`;
     let res = await fetchWithTimeout(url, 6000);
@@ -583,12 +648,10 @@ async function fetchLyricsFromProviders(song, settings) {
       if (lrc) {
         const parsed = parseLrc(lrc);
         if (parsed && parsed.lines.length > 0) {
-          return { result: cacheHit({ source: "lrclib", isSynced: !!data.syncedLyrics, items: parsed.items, lines: parsed.lines }) };
+          return { result: { source: "lrclib", isSynced: !!data.syncedLyrics, items: parsed.items, lines: parsed.lines } };
         }
       }
-    } else if (res.status >= 500) {
-      hadNetworkError = true;
-    }
+    } else if (res.status >= 500) hadNetErr = true;
 
     const cleanT = cleanTrackTitle(title);
     const cleanA = primaryArtist(artist);
@@ -611,7 +674,7 @@ async function fetchLyricsFromProviders(song, settings) {
     }
 
     for (const qObj of queries) {
-      res = await fetchWithTimeout(qObj.url, 7000);
+      res = await fetchWithTimeout(qObj.url, 6500);
       if (res.ok) {
         let list = await res.json();
         let best = pickBestLrclibMatch(list, qObj.t, qObj.a);
@@ -619,18 +682,196 @@ async function fetchLyricsFromProviders(song, settings) {
           let lrc = best.syncedLyrics || best.plainLyrics;
           const parsed = parseLrc(lrc);
           if (parsed && parsed.lines.length > 0) {
-            return { result: cacheHit({ source: "lrclib", isSynced: !!best.syncedLyrics, items: parsed.items, lines: parsed.lines }) };
+            return { result: { source: "lrclib", isSynced: !!best.syncedLyrics, items: parsed.items, lines: parsed.lines } };
           }
         }
-      } else if (res.status >= 500) {
-        hadNetworkError = true;
-      }
+      } else if (res.status >= 500) hadNetErr = true;
     }
   } catch (e) {
-    hadNetworkError = true;
+    hadNetErr = true;
+  }
+  return { result: null, error: hadNetErr ? "LRCLIB" : null };
+}
+
+async function fetchFromNetease(title, artist) {
+  let hadNetErr = false;
+  try {
+    const cleanT = cleanTrackTitle(title) || title;
+    const cleanA = primaryArtist(artist) || artist;
+    const q = (cleanT + " " + cleanA).trim();
+    const res = await fetchWithTimeout("https://music.163.com/api/search/get", 6500, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "Referer": "https://music.163.com/" },
+      body: `s=${encodeURIComponent(q)}&type=1&offset=0&limit=5`
+    });
+    if (!res.ok) return { result: null, error: res.status >= 500 ? "NetEase" : null };
+    const data = await res.json();
+    const songs = (data && data.result && data.result.songs) || [];
+    if (!songs.length) return { result: null };
+
+    const nTitle = normalizeMatch(cleanT);
+    const nArtist = normalizeMatch(cleanA);
+    let bestSong = null;
+    let bestScore = -1;
+    for (const s of songs) {
+      if (!s || !s.id) continue;
+      let sc = 0;
+      const st = normalizeMatch(s.name);
+      const sa = normalizeMatch(((s.artists || []).map((x) => x.name)).join(" "));
+      if (nTitle && st === nTitle) sc += 8;
+      else if (nTitle && (st.includes(nTitle) || nTitle.includes(st))) sc += 4;
+      if (nArtist && (sa === nArtist || sa.includes(nArtist) || nArtist.includes(sa))) sc += 8;
+      if (sc > bestScore) { bestScore = sc; bestSong = s; }
+    }
+    if (!bestSong || bestScore < 4) return { result: null };
+
+    const lrcRes = await fetchWithTimeout(
+      `https://music.163.com/api/song/lyric?id=${bestSong.id}&lv=1&kv=1&tv=-1`,
+      6500,
+      { headers: { "Referer": "https://music.163.com/" } }
+    );
+    if (!lrcRes.ok) return { result: null, error: lrcRes.status >= 500 ? "NetEase" : null };
+    const lrcJson = await lrcRes.json();
+    const lrcText = (lrcJson && lrcJson.lrc && lrcJson.lrc.lyric) || "";
+    if (!lrcText) return { result: null };
+
+    const parsed = cleanCreditLines(parseLrc(lrcText));
+    if (parsed && parsed.lines.length >= 2) {
+      const hasTimed = parsed.items.some((x) => x.time >= 0);
+      return { result: { source: "NetEase", isSynced: hasTimed, items: parsed.items, lines: parsed.lines } };
+    }
+  } catch (e) {
+    hadNetErr = true;
+  }
+  return { result: null, error: hadNetErr ? "NetEase" : null };
+}
+
+async function fetchFromKugou(title, artist) {
+  let hadNetErr = false;
+  try {
+    const cleanT = cleanTrackTitle(title) || title;
+    const cleanA = primaryArtist(artist) || artist;
+    const q = (cleanA ? (cleanA + " - " + cleanT) : cleanT).trim();
+    const searchUrl = `https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=${encodeURIComponent(q)}`;
+    const sRes = await fetchWithTimeout(searchUrl, 6500);
+    if (!sRes.ok) return { result: null, error: sRes.status >= 500 ? "KuGou" : null };
+    const sJson = await sRes.json();
+    const cands = (sJson && sJson.candidates) || [];
+    if (!cands.length) return { result: null };
+
+    const nTitle = normalizeMatch(cleanT);
+    const nArtist = normalizeMatch(cleanA);
+    let best = null;
+    let bestScore = -1;
+    for (const c of cands) {
+      if (!c || !c.id || !c.accesskey) continue;
+      let sc = (c.score || 0) / 25;
+      const cs = normalizeMatch(c.song);
+      const ca = normalizeMatch(c.singer);
+      if (nTitle && cs === nTitle) sc += 8;
+      else if (nTitle && (cs.includes(nTitle) || nTitle.includes(cs))) sc += 4;
+      if (nArtist && (ca === nArtist || ca.includes(nArtist) || nArtist.includes(ca))) sc += 8;
+      if (sc > bestScore) { bestScore = sc; best = c; }
+    }
+    if (!best) best = cands[0];
+    if (!best || !best.id || !best.accesskey) return { result: null };
+
+    const dlUrl = `https://lyrics.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(best.id)}&accesskey=${encodeURIComponent(best.accesskey)}&fmt=lrc&charset=utf8`;
+    const dlRes = await fetchWithTimeout(dlUrl, 6500);
+    if (!dlRes.ok) return { result: null, error: dlRes.status >= 500 ? "KuGou" : null };
+    const dlJson = await dlRes.json();
+    if (!dlJson || !dlJson.content) return { result: null };
+    const lrcText = decodeBase64Utf8(dlJson.content);
+    const parsed = cleanCreditLines(parseLrc(lrcText));
+    if (parsed && parsed.lines.length >= 2) {
+      // حذف خط اول عنوان "Title - Artist" اگر تکراری باشد
+      if (parsed.items.length > 2 && normalizeMatch(parsed.lines[0]).includes(nTitle) && (!nArtist || normalizeMatch(parsed.lines[0]).includes(nArtist))) {
+        parsed.items.shift();
+        parsed.lines.shift();
+      }
+      const hasTimed = parsed.items.some((x) => x.time >= 0);
+      return { result: { source: "KuGou", isSynced: hasTimed, items: parsed.items, lines: parsed.lines } };
+    }
+  } catch (e) {
+    hadNetErr = true;
+  }
+  return { result: null, error: hadNetErr ? "KuGou" : null };
+}
+
+async function fetchFromLyricsOvh(title, artist) {
+  let hadNetErr = false;
+  try {
+    const cleanT = cleanTrackTitle(title) || title;
+    const cleanA = primaryArtist(artist) || artist;
+    if (!cleanA || !cleanT) return { result: null };
+    const url = `https://api.lyrics.ovh/v1/${encodeURIComponent(cleanA)}/${encodeURIComponent(cleanT)}`;
+    const res = await fetchWithTimeout(url, 7000);
+    if (res.ok) {
+      const data = await res.json();
+      let raw = (data && data.lyrics) || "";
+      if (raw) {
+        const lines = raw.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
+        if (lines.length && (/^Paroles de la chanson/i.test(lines[0]) || (lines[0].toLowerCase().includes(cleanA.toLowerCase()) && lines[0].toLowerCase().includes(cleanT.toLowerCase())))) {
+          lines.shift();
+        }
+        if (lines.length >= 2) {
+          const items = lines.map((text) => ({ time: -1, text }));
+          return { result: { source: "Lyrics.ovh", isSynced: false, items, lines } };
+        }
+      }
+    } else if (res.status >= 500) {
+      hadNetErr = true;
+    }
+  } catch (e) {
+    hadNetErr = true;
+  }
+  return { result: null, error: hadNetErr ? "Lyrics.ovh" : null };
+}
+
+async function fetchLyricsFromProviders(song, settings) {
+  const title = (song && song.title) || "";
+  const artist = (song && song.artist) || "";
+  if (!title) return null;
+
+  const useLrclib = settings.lrclibEnabled !== false;
+  const useNetease = settings.neteaseEnabled !== false;
+  const useKugou = settings.kugouEnabled !== false;
+  const useOvh = settings.lyricsOvhEnabled !== false;
+
+  if (!useLrclib && !useNetease && !useKugou && !useOvh) {
+    return { result: null, disabled: true };
   }
 
-  return hadNetworkError ? { result: null, error: "اتصال به LRCLIB برقرار نشد" } : { result: null, notFound: true };
+  const enabledMask = [useLrclib ? "1" : "0", useNetease ? "1" : "0", useKugou ? "1" : "0", useOvh ? "1" : "0"].join("");
+  const cacheKey = normalizeMatch(artist) + "|" + normalizeMatch(title) + "|" + enabledMask;
+  if (lyricsMemCache.has(cacheKey)) {
+    return { result: lyricsMemCache.get(cacheKey) };
+  }
+
+  function cacheHit(out) {
+    if (lyricsMemCache.size > 80) lyricsMemCache.delete(lyricsMemCache.keys().next().value);
+    lyricsMemCache.set(cacheKey, out);
+    return out;
+  }
+
+  const errors = [];
+  const tasks = [];
+  if (useLrclib) tasks.push(() => fetchFromLrclib(title, artist));
+  if (useNetease) tasks.push(() => fetchFromNetease(title, artist));
+  if (useKugou) tasks.push(() => fetchFromKugou(title, artist));
+  if (useOvh) tasks.push(() => fetchFromLyricsOvh(title, artist));
+
+  for (const run of tasks) {
+    const res = await run();
+    if (res && res.result) {
+      return { result: cacheHit(res.result) };
+    }
+    if (res && res.error) errors.push(res.error);
+  }
+
+  return errors.length === tasks.length
+    ? { result: null, error: "اتصال به منابع لایریک (" + errors.join("، ") + ") برقرار نشد" }
+    : { result: null, notFound: true };
 }
 
 /* ---------------- ابزارهای تنظیمات ---------------- */
@@ -648,6 +889,7 @@ async function fetchModels() {
   const data = await res.json();
   const ids = (data.data || data.models || [])
     .map((m) => (m && (m.id || m.name)) || String(m))
+    .map((id) => (settings.provider === "gemini" ? id.replace(/^models\//i, "") : id))
     .filter(Boolean)
     .sort();
   return ids;

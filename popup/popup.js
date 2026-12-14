@@ -39,7 +39,9 @@ async function refreshState() {
     }
     const cs = await sendMessage({ type: "cacheStats" });
     if (cs && cs.ok && cs.stats) {
-      $("cacheLine").textContent = cs.stats.count + " ترجمه در کش";
+      const b = cs.stats.bytes || 0;
+      const sizeTxt = b < 1024 ? (b + " B") : b < 1048576 ? ((b / 1024).toFixed(1) + " KB") : ((b / 1048576).toFixed(2) + " MB");
+      $("cacheLine").textContent = cs.stats.count + " ترجمه (" + sizeTxt + ")";
     }
   } catch (e) { /* ignore */ }
 
