@@ -595,16 +595,91 @@
     }
   }
 
+  function parseMmSs(str) {
+    if (!str) return NaN;
+    const parts = String(str).trim().split(":").map(Number);
+    if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+      return parts[0] * 60 + parts[1];
+    }
+    if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+      return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    }
+    return NaN;
+  }
+
+  function getTotalDurationSeconds() {
+    const durEl = document.querySelector("[data-testid='playback-duration']");
+    if (durEl) {
+      const s = parseMmSs(durEl.textContent);
+      if (!isNaN(s) && s > 0) return s;
+    }
+    const slider = document.querySelector("[data-testid='playback-progressbar'] [role='slider'], [data-testid='playback-progressbar'] input[type='range']");
+    if (slider) {
+      const rawMax = parseFloat(slider.getAttribute("aria-valuemax") || slider.max || "");
+      if (!isNaN(rawMax) && rawMax > 0) {
+        return rawMax > 10800 ? rawMax / 1000 : rawMax;
+      }
+    }
+    return NaN;
+  }
+
+  function seekSpotifyToSeconds(targetSec) {
+    if (typeof targetSec !== "number" || isNaN(targetSec) || targetSec < 0) return false;
+    const totalSec = getTotalDurationSeconds();
+    if (isNaN(totalSec) || totalSec <= 0) return false;
+
+    const ratio = Math.max(0, Math.min(0.995, targetSec / totalSec));
+    const bar = document.querySelector("[data-testid='progress-bar']")
+      || document.querySelector("[data-testid='progress-bar-background']")
+      || document.querySelector("[data-testid='playback-progressbar']");
+    if (!bar) return false;
+
+    const rect = bar.getBoundingClientRect();
+    if (!rect || rect.width < 20) return false;
+
+    const clientX = rect.left + rect.width * ratio;
+    const clientY = rect.top + rect.height / 2;
+    const baseOpts = { bubbles: true, cancelable: true, view: window, clientX, clientY, button: 0 };
+
+    try {
+      if (typeof PointerEvent === "function") {
+        bar.dispatchEvent(new PointerEvent("pointerdown", { ...baseOpts, buttons: 1, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      }
+      bar.dispatchEvent(new MouseEvent("mousedown", { ...baseOpts, buttons: 1 }));
+      if (typeof PointerEvent === "function") {
+        bar.dispatchEvent(new PointerEvent("pointerup", { ...baseOpts, buttons: 0, pointerId: 1, pointerType: "mouse", isPrimary: true }));
+      }
+      bar.dispatchEvent(new MouseEvent("mouseup", { ...baseOpts, buttons: 0 }));
+      bar.dispatchEvent(new MouseEvent("click", { ...baseOpts, buttons: 0 }));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function bindLineSeek(lineEl, item, idx) {
+    if (!lineEl || !item || typeof item.time !== "number" || item.time < 0) return;
+    lineEl.dataset.time = String(item.time);
+    lineEl.classList.add("fal-clickable");
+    lineEl.addEventListener("click", () => {
+      const sel = window.getSelection && window.getSelection();
+      if (sel && String(sel).trim().length > 0) return;
+      const t = parseFloat(lineEl.dataset.time);
+      if (!isNaN(t) && t >= 0 && seekSpotifyToSeconds(t)) {
+        state.lastActiveIdx = idx;
+        updateActiveLines(idx);
+      }
+    });
+  }
+
   function startSync(items) {
     stopSync();
     if (!items || !items.length) return;
     syncInterval = setInterval(() => {
       const posEl = document.querySelector("[data-testid='playback-position']");
       if (!posEl) return;
-      const txt = posEl.textContent.trim();
-      const parts = txt.split(":").map(Number);
-      if (parts.length < 2 || isNaN(parts[0]) || isNaN(parts[1])) return;
-      const curSec = parts[0] * 60 + parts[1];
+      const curSec = parseMmSs(posEl.textContent);
+      if (isNaN(curSec)) return;
 
       let activeIdx = -1;
       for (let i = 0; i < items.length; i++) {
@@ -1207,6 +1282,7 @@
         lineEl.setAttribute("data-testid", "lyrics-line");
         lineEl.dataset.lineIdx = idx;
         lineEl.textContent = txt;
+        if (items && items[idx]) bindLineSeek(lineEl, items[idx], idx);
         linesContainer.appendChild(lineEl);
       });
     }
@@ -1322,6 +1398,7 @@
     applySpotifyTypography(null, full);
     applyCardDynamicColor(null, full);
 
+    const useItems = (items && items.length) ? items : state.fallbackItems;
     const inner = full.querySelector(".lyrify-full-inner");
     useLines.forEach((txt, idx) => {
       const lineEl = document.createElement("div");
@@ -1329,6 +1406,7 @@
       lineEl.setAttribute("data-testid", "lyrics-line");
       lineEl.dataset.lineIdx = idx;
       lineEl.textContent = txt;
+      if (useItems && useItems[idx]) bindLineSeek(lineEl, useItems[idx], idx);
       inner.appendChild(lineEl);
     });
 

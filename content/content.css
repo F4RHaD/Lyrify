@@ -42,6 +42,36 @@
   white-space: normal;
 }
 
+/* حذف خط زیرِ متن (underline) هنگام هاور روی خطوط قابل کلیک کارت رسمی اسپاتیفای */
+[data-testid='lyrics-npv-section'],
+[data-testid='lyrics-npv-section'] div,
+[data-testid='lyrics-npv-section'] div:hover,
+[data-testid='lyrics-npv-section'] p,
+[data-testid='lyrics-npv-section'] p:hover,
+[data-testid='lyrics-npv-section'] span,
+[data-testid='lyrics-npv-section'] span:hover,
+[data-testid='lyrics-npv-section'] button,
+[data-testid='lyrics-npv-section'] button:hover,
+[data-testid='lyrics-line'],
+[data-testid='lyrics-line']:hover,
+[data-testid='lyrics-line'] *,
+[data-testid='lyrics-line']:hover *,
+[data-testid='fullscreen-lyric'],
+[data-testid='fullscreen-lyric']:hover,
+[data-testid='fullscreen-lyric'] *,
+[data-testid='fullscreen-lyric']:hover *,
+.fal-translation,
+.fal-translation:hover {
+  text-decoration: none !important;
+  text-decoration-line: none !important;
+}
+
+[data-testid='lyrics-npv-section'] .fal-translation,
+[data-testid='lyrics-line'] .fal-translation,
+[data-testid='fullscreen-lyric'] .fal-translation {
+  cursor: inherit;
+}
+
 /* دکمهٔ شناور وضعیت/کنترل */
 #fal-btn {
   position: fixed;
@@ -321,6 +351,22 @@
   white-space: normal !important;
   word-break: break-word !important;
   overflow-wrap: break-word !important;
+}
+
+.lyrify-line-item.fal-clickable,
+#lyrify-full-view .lyrify-full-line.fal-clickable {
+  cursor: pointer !important;
+}
+
+.lyrify-line-item.fal-clickable .fal-translation,
+#lyrify-full-view .lyrify-full-line.fal-clickable .fal-translation {
+  cursor: pointer !important;
+}
+
+.lyrify-line-item.fal-clickable:hover,
+#lyrify-full-view .lyrify-full-line.fal-clickable:hover {
+  color: var(--lyrics-color-active) !important;
+  opacity: 1 !important;
 }
 
 .lyrify-line-item.fal-active {
