@@ -71,12 +71,28 @@
     return normText(el.textContent);
   }
 
+  function isInsideQueueOrCards(el) {
+    if (!el || !el.closest) return false;
+    return !!el.closest("#lyrify-native-card, #lyrify-full-view, [data-testid='queue-panel'], .YobB51jI5MqFtV09iBY1");
+  }
+
+  function queryFirstVisible(sels, root) {
+    const scope = root || document;
+    for (const sel of sels) {
+      const list = scope.querySelectorAll(sel);
+      for (const el of list) {
+        if (!isInsideQueueOrCards(el)) return el;
+      }
+    }
+    return null;
+  }
+
   function readSongInfo() {
     let trackId = "";
     let title = "";
     let artist = "";
 
-    const trackLinkEl = queryFirst(TRACKLINK_SELS);
+    const trackLinkEl = queryFirstVisible(TRACKLINK_SELS);
     if (trackLinkEl) {
       const href = trackLinkEl.getAttribute("href") || "";
       const m = href.match(/\/track\/([A-Za-z0-9]+)/);
@@ -85,11 +101,11 @@
     }
 
     if (!title) {
-      const tEl = queryFirst(TITLE_SELS);
+      const tEl = queryFirstVisible(TITLE_SELS);
       if (tEl) title = readCleanText(tEl);
     }
     if (!artist) {
-      const aEl = queryFirst(ARTIST_SELS);
+      const aEl = queryFirstVisible(ARTIST_SELS);
       if (aEl) artist = readCleanText(aEl);
     }
 
@@ -177,7 +193,7 @@
 
   function gatherSourceEls() {
     const all = lyricEls();
-    const native = all.filter((el) => !el.closest("#lyrify-native-card, #lyrify-full-view"));
+    const native = all.filter((el) => isVisibleRealLyricLine(el));
     if (native.length) return native;
     const cardLines = all.filter((el) => el.closest("#lyrify-native-card"));
     if (cardLines.length) return cardLines;
@@ -284,11 +300,36 @@
 
   /* ---------------- چرخهٔ ترک: تشخیص تغییر آهنگ ---------------- */
 
+  function isElementVisible(el, minW, minH) {
+    if (!el || !el.isConnected) return false;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) {
+        return false;
+      }
+      const r = el.getBoundingClientRect();
+      return r.width >= (minW || 1) && r.height >= (minH || 1);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isCardVisiblyRendered(card) {
+    if (!card || !card.isConnected) return false;
+    return isElementVisible(card, 140, 40);
+  }
+
   function findRightSidebar() {
-    const exact = document.querySelector("aside[aria-label='Now playing view']")
-      || document.querySelector("[data-testid='NPV_Panel_OpenDiv']")
-      || document.querySelector("[data-testid='right-sidebar']");
-    if (exact) return exact;
+    const candidates = [
+      ...document.querySelectorAll("[data-testid='NPV_Panel_OpenDiv']"),
+      ...document.querySelectorAll("aside[aria-label='Now playing view']"),
+      ...document.querySelectorAll("[data-testid='right-sidebar']"),
+      ...document.querySelectorAll(".Root__right-sidebar")
+    ];
+    for (const el of candidates) {
+      if (el.querySelector("nav, [data-testid='rootlist-container']")) continue;
+      if (isElementVisible(el, 160, 160)) return el;
+    }
 
     const asides = Array.from(document.querySelectorAll("aside"));
     for (let i = asides.length - 1; i >= 0; i--) {
@@ -296,35 +337,43 @@
       if (el.querySelector("nav, [data-testid='rootlist-container'], [aria-label*='Your Library'], [aria-label*='کتابخانه']")) {
         continue;
       }
-      if (el.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image'], .YobB51jI5MqFtV09iBY1, .hBu1dzpHunsLI149874p, a[href^='/track/']")) {
+      if (el.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image'], .YobB51jI5MqFtV09iBY1, .hBu1dzpHunsLI149874p, [data-overlayscrollbars-viewport]") && isElementVisible(el, 160, 160)) {
         return el;
       }
     }
-    return document.querySelector(".Root__right-sidebar");
+    for (const el of candidates) {
+      if (el && el.isConnected) return el;
+    }
+    return null;
+  }
+
+  function isVisibleRealLyricLine(el) {
+    if (!el || el.closest("#lyrify-native-card, #lyrify-full-view")) return false;
+    if (!isElementVisible(el, 10, 6)) return false;
+    const t = normText(el.textContent || "");
+    return t.length > 0;
   }
 
   function hasRealNativeLyrics(root) {
     const scope = root || document;
-    const nativeLines = Array.from(scope.querySelectorAll(LINE_SEL))
-      .filter((el) => !el.closest("#lyrify-native-card, #lyrify-full-view"));
+    const nativeLines = Array.from(scope.querySelectorAll(LINE_SEL)).filter(isVisibleRealLyricLine);
     if (nativeLines.length >= 3) return true;
     const sec = scope.querySelector("[data-testid='lyrics-npv-section']");
-    if (!sec) return false;
+    if (!sec || !isElementVisible(sec, 80, 40)) return false;
     const secLines = Array.from(sec.querySelectorAll("[data-testid='lyrics-line'], [data-testid='fullscreen-lyric']"))
-      .filter((el) => !el.closest("#lyrify-native-card, #lyrify-full-view"));
+      .filter(isVisibleRealLyricLine);
     if (secLines.length >= 3) return true;
-    const txt = normText(sec.textContent || "");
-    if (!txt || /couldn.?t load|couldn.?t find|don.?t have|don.?t know|still working|no lyrics|unavailable|نتوانست|در دسترس نیست|موجود نیست|نداریم|پیدا نشد/i.test(txt)) {
-      return false;
-    }
     return false;
   }
 
   function pollNowPlaying() {
-    // اگر سایدبار راست بعداً باز شد و لایریک جایگزین آماده بود، کارت را بساز
-    if (state.fallbackLines && state.fallbackLines.length && !document.getElementById("lyrify-native-card")) {
+    // اگر سایدبار راست بعداً باز شد یا کارت به‌خاطر رندر مجدد اسپاتیفای جدا/مخفی شد، فوراً بازگردانی کن
+    if (state.fallbackLines && state.fallbackLines.length) {
+      const existingCard = document.getElementById("lyrify-native-card");
       const rs = findRightSidebar();
-      if (rs) renderFallbackLyrics(state.fallbackItems, state.fallbackLines);
+      if (rs && (!existingCard || !existingCard.isConnected || !rs.contains(existingCard) || !isCardVisiblyRendered(existingCard))) {
+        renderFallbackLyrics(state.fallbackItems, state.fallbackLines);
+      }
     }
     const info = readSongInfo();
     const trackId = info.trackId;
@@ -333,6 +382,14 @@
     const sig = trackId + "\u00a7" + title + "\u00a7" + artist;
     if (sig === state.nowSig) return;
     if (!title && !trackId) return; // در حال گذر بین صفحه‌ها
+
+    // اگر همان ترک و عنوان است و فقط نام خواننده با تأخیر پر شد، کارت فعلی را خراب نکن
+    if (trackId && trackId === state.trackId && title && title === state.title) {
+      state.artist = artist;
+      state.nowSig = sig;
+      return;
+    }
+
     state.nowSig = sig;
     state.trackId = trackId;
     state.title = title;
@@ -447,12 +504,38 @@
     return true;
   }
 
+  function isUsableTargetContainer(el, minW) {
+    if (!el || el.nodeType !== 1 || el.id === "lyrify-native-card") return false;
+    if (!isVerticalContainer(el)) return false;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") return false;
+      const w = el.getBoundingClientRect().width || el.clientWidth || 0;
+      if (w > 0 && w < (minW || 160)) return false;
+    } catch (e) {}
+    return true;
+  }
+
+  function nextNonCardSibling(el) {
+    let cur = el ? el.nextElementSibling : null;
+    while (cur && cur.id === "lyrify-native-card") cur = cur.nextElementSibling;
+    return cur;
+  }
+
+  function firstNonCardChild(el) {
+    let cur = el ? el.firstElementChild : null;
+    while (cur && cur.id === "lyrify-native-card") cur = cur.nextElementSibling;
+    return cur;
+  }
+
   function findCardsTarget(rightSidebar) {
     if (!rightSidebar) return null;
 
     const viewport = rightSidebar.querySelector("[data-overlayscrollbars-viewport]")
       || rightSidebar.querySelector(".os-viewport")
       || rightSidebar;
+
+    const minContainerW = Math.max(160, ((viewport.getBoundingClientRect && viewport.getBoundingClientRect().width) || 260) * 0.65);
 
     // اگر خود اسپاتیفای واقعاً خطوط لایریک رسمی را در بخش NPV نمایش می‌دهد، کارت جایگزین لازم نیست
     if (hasRealNativeLyrics(viewport)) {
@@ -461,10 +544,10 @@
 
     // ۱. هدف دقیق کلاس کانتینر کارت‌های پایین در DOM فعلی اسپاتیفای
     const cardsBox = viewport.querySelector(".YobB51jI5MqFtV09iBY1");
-    if (cardsBox && isVerticalContainer(cardsBox)) {
+    if (isUsableTargetContainer(cardsBox, minContainerW)) {
       return {
         container: cardsBox,
-        beforeEl: cardsBox.firstElementChild
+        beforeEl: firstNonCardChild(cardsBox)
       };
     }
 
@@ -472,28 +555,31 @@
     const mainWrap = viewport.querySelector(".hBu1dzpHunsLI149874p");
     if (mainWrap) {
       const headerBlock = mainWrap.querySelector(".D7OEPKy5xCQIi_jeGX1p");
-      if (headerBlock && headerBlock.nextElementSibling && isVerticalContainer(headerBlock.nextElementSibling)) {
-        const nextBox = headerBlock.nextElementSibling;
+      const nextFromHeader = nextNonCardSibling(headerBlock);
+      if (isUsableTargetContainer(nextFromHeader, minContainerW)) {
         return {
-          container: nextBox,
-          beforeEl: nextBox.firstElementChild
+          container: nextFromHeader,
+          beforeEl: firstNonCardChild(nextFromHeader)
         };
       }
-      if (mainWrap.children.length >= 2 && isVerticalContainer(mainWrap.children[1])) {
+      const secondChild = mainWrap.children[1] && mainWrap.children[1].id === "lyrify-native-card"
+        ? mainWrap.children[2]
+        : mainWrap.children[1];
+      if (isUsableTargetContainer(secondChild, minContainerW)) {
         return {
-          container: mainWrap.children[1],
-          beforeEl: mainWrap.children[1].firstElementChild
+          container: secondChild,
+          beforeEl: firstNonCardChild(secondChild)
         };
       }
-      if (headerBlock && isVerticalContainer(mainWrap)) {
+      if (headerBlock && isUsableTargetContainer(mainWrap, minContainerW)) {
         return {
           container: mainWrap,
-          beforeEl: headerBlock.nextElementSibling
+          beforeEl: nextFromHeader
         };
       }
     }
 
-    // ۳. روش پشتیبان ساختاری (بدون جستجوی تمام divها برای جلوگیری از کندی)
+    // ۳. روش پشتیبان ساختاری: جستجوی کارت‌های پایین (بدون اشتباه گرفتن لینک‌های «Next in queue» با هدر آهنگ)
     const anchor = Array.from(viewport.querySelectorAll("h2, h3, [data-testid]")).find(el => {
       if (el.closest("#lyrify-native-card")) return false;
       const tid = el.getAttribute("data-testid") || "";
@@ -508,26 +594,24 @@
       let curr = anchor;
       while (curr && curr.parentElement && curr.parentElement !== viewport && curr.parentElement !== rightSidebar) {
         const parent = curr.parentElement;
-        const hasTrackHeader = !!(parent.querySelector("[data-testid='context-item-info-title']") || parent.querySelector("a[href^='/track/']"));
-        if (!hasTrackHeader && parent.children.length >= 1 && isVerticalContainer(parent)) {
-          // تا بالاترین کانتینر کارت‌ها که هنوز شامل هدر بالایی نیست بالا برو
+        const hasTrackHeader = !!parent.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image']");
+        if (!hasTrackHeader && parent.children.length >= 1 && isUsableTargetContainer(parent, minContainerW)) {
           let topCardsContainer = parent;
           while (topCardsContainer.parentElement &&
                  topCardsContainer.parentElement !== viewport &&
                  topCardsContainer.parentElement !== rightSidebar &&
-                 !topCardsContainer.parentElement.querySelector("[data-testid='context-item-info-title']") &&
-                 !topCardsContainer.parentElement.querySelector("a[href^='/track/']") &&
-                 isVerticalContainer(topCardsContainer.parentElement)) {
+                 !topCardsContainer.parentElement.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image']") &&
+                 isUsableTargetContainer(topCardsContainer.parentElement, minContainerW)) {
             topCardsContainer = topCardsContainer.parentElement;
           }
-          if (isVerticalContainer(topCardsContainer) && topCardsContainer !== viewport) {
+          if (isUsableTargetContainer(topCardsContainer, minContainerW) && topCardsContainer !== viewport) {
             return {
               container: topCardsContainer,
-              beforeEl: topCardsContainer.firstElementChild
+              beforeEl: firstNonCardChild(topCardsContainer)
             };
           }
         }
-        if (hasTrackHeader && parent.children.length >= 2 && isVerticalContainer(parent)) {
+        if (hasTrackHeader && parent.children.length >= 2 && isUsableTargetContainer(parent, minContainerW)) {
           return {
             container: parent,
             beforeEl: curr
@@ -537,26 +621,26 @@
       }
     }
 
-    // ۴. روش پشتیبان کاملاً ساختاری (بدون وابستگی به اسم کلاس‌های تصادفی و حتی بدون وجود کارت‌های پایینی)
+    // ۴. روش پشتیبان ساختاری بدون وابستگی به نام کلاس‌های تصادفی
     let contentRoot = Array.from(viewport.children).find(ch =>
-      ch.tagName === "DIV" && !ch.className.includes("os-scrollbar") && isVerticalContainer(ch)
+      ch.tagName === "DIV" && ch.id !== "lyrify-native-card" && !(ch.className || "").includes("os-scrollbar") && isUsableTargetContainer(ch, minContainerW)
     );
-    while (contentRoot && contentRoot.children.length === 1 && contentRoot.firstElementChild.tagName === "DIV" && isVerticalContainer(contentRoot.firstElementChild)) {
+    while (contentRoot && contentRoot.children.length === 1 && contentRoot.firstElementChild.tagName === "DIV" && contentRoot.firstElementChild.id !== "lyrify-native-card" && isUsableTargetContainer(contentRoot.firstElementChild, minContainerW)) {
       contentRoot = contentRoot.firstElementChild;
     }
     if (contentRoot) {
-      const headerEl = contentRoot.querySelector("[data-testid='context-item-info-title']") || contentRoot.querySelector("a[href^='/track/']");
+      const headerEl = contentRoot.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image']");
       if (headerEl) {
         let headerBlock = headerEl;
         while (headerBlock && headerBlock.parentElement !== contentRoot) {
           headerBlock = headerBlock.parentElement;
         }
         if (headerBlock && headerBlock.parentElement === contentRoot) {
-          const nextSibling = headerBlock.nextElementSibling;
-          if (nextSibling && isVerticalContainer(nextSibling) && !nextSibling.querySelector("a[href^='/track/']")) {
+          const nextSibling = nextNonCardSibling(headerBlock);
+          if (isUsableTargetContainer(nextSibling, minContainerW) && !nextSibling.querySelector("[data-testid='context-item-info-title']")) {
             return {
               container: nextSibling,
-              beforeEl: nextSibling.firstElementChild
+              beforeEl: firstNonCardChild(nextSibling)
             };
           }
           return {
@@ -567,24 +651,24 @@
       }
     }
 
-    // ۵. پشتیبان نهایی: یافتن نزدیک‌ترین والد عمودی دربرگیرندهٔ هدر یا کاور داخل سایدبار
-    const anyHeaderAnchor = viewport.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image'], a[href^='/track/'], img[src*='scdn.co']");
+    // ۵. پشتیبان نهایی: یافتن نزدیک‌ترین کانتینر تمام‌عرض عمودی داخل سایدبار (نه کادر کوچک عنوان یا کاور)
+    const anyHeaderAnchor = viewport.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image'], img[src*='scdn.co']");
     if (anyHeaderAnchor) {
       let block = anyHeaderAnchor;
       while (block.parentElement && block.parentElement !== viewport && block.parentElement !== rightSidebar) {
         const p = block.parentElement;
-        if (isVerticalContainer(p) && p.children.length >= 1) {
+        if (isUsableTargetContainer(p, minContainerW) && p.querySelector("[data-testid='context-item-info-title']") && p.children.length >= 2) {
           return {
             container: p,
-            beforeEl: block.nextElementSibling
+            beforeEl: nextNonCardSibling(block)
           };
         }
         block = p;
       }
-      if (isVerticalContainer(viewport)) {
+      if (isUsableTargetContainer(viewport, minContainerW)) {
         return {
           container: viewport,
-          beforeEl: block.nextElementSibling
+          beforeEl: nextNonCardSibling(block)
         };
       }
     }
@@ -594,6 +678,11 @@
 
   function placeCardAfterArtwork(card, rightSidebar) {
     if (!card || !rightSidebar || isPlacingCard) return;
+    if (!rightSidebar.isConnected) {
+      const freshRs = findRightSidebar();
+      if (!freshRs) return;
+      rightSidebar = freshRs;
+    }
 
     const target = findCardsTarget(rightSidebar);
     if (!target) return;
@@ -626,6 +715,7 @@
       const gapVal = parseFloat(comp.rowGap || comp.gap || "0");
       card.style.setProperty("margin", gapVal > 0 ? "0" : "0 0 16px 0", "important");
       card.style.setProperty("width", "100%", "important");
+      card.style.setProperty("flex-shrink", "0", "important");
       card.style.setProperty("box-sizing", "border-box", "important");
       card.style.setProperty("border-radius", "8px", "important");
       card.style.setProperty("padding", "16px", "important");
@@ -656,13 +746,22 @@
       }
       if (!outsideChange) return;
 
-      // اگر کارت متصل و دقیقاً اولین کارت داخل کانتینر کارت‌هاست (یا بلافاصله بعد از هدر بالایی) نیازی به کار نیست
-      if (card.isConnected && card.parentElement) {
+      // اگر سایدبار قبلی از DOM جدا شده، به سایدبار جدید وصل شو
+      if (!rightSidebar.isConnected) {
+        const freshRs = findRightSidebar();
+        if (freshRs) {
+          placeCardAfterArtwork(card, freshRs);
+          observeSidebar(card, freshRs);
+        } else {
+          stopSidebarObserver();
+        }
+        return;
+      }
+
+      // فقط اگر کارت متصل، قابل مشاهده و داخل کانتینر قطعی کارت‌ها در صدر قرار دارد نیازی به جابجایی نیست
+      if (card.isConnected && isCardVisiblyRendered(card) && card.parentElement) {
         const p = card.parentElement;
         if (p.classList.contains("YobB51jI5MqFtV09iBY1") && p.firstElementChild === card) {
-          return;
-        }
-        if (p.firstElementChild === card && !p.querySelector("[data-testid='context-item-info-title']")) {
           return;
         }
       }
@@ -670,8 +769,9 @@
       clearTimeout(sidebarPlaceTimer);
       sidebarPlaceTimer = setTimeout(() => {
         sidebarPlaceTimer = 0;
-        placeCardAfterArtwork(card, rightSidebar);
-      }, 200);
+        const activeRs = rightSidebar.isConnected ? rightSidebar : findRightSidebar();
+        if (activeRs) placeCardAfterArtwork(card, activeRs);
+      }, 150);
     });
     sidebarObserver.observe(rightSidebar, { childList: true, subtree: true });
   }
@@ -1096,8 +1196,15 @@
     const real = texts.filter(isTranslatable);
 
     if (!els.length || real.length < 3) {
-      if (hasRealNativeLyrics(document)) {
+      const rsScope = findRightSidebar();
+      const onMainLyrics = !!(window.location && window.location.pathname && window.location.pathname.startsWith("/lyrics"));
+      if (hasRealNativeLyrics(onMainLyrics ? document : (rsScope || document))) {
         removeFallbackUI();
+        return;
+      }
+      if (state.fallbackLines && state.fallbackLines.length && rsScope) {
+        renderFallbackLyrics(state.fallbackItems, state.fallbackLines);
+        scheduleGather(200);
         return;
       }
       const songInfo = readSongInfo();
