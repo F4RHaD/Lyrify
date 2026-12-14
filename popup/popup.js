@@ -18,6 +18,8 @@ async function activeSpotifyTab() {
 
 const STATUS_FA = {
   idle: "در انتظار لایریک...",
+  searching: "در حال جستجوی لایریک...",
+  notfound: "لایریک این آهنگ پیدا نشد",
   busy: "در حال ترجمه...",
   done: "ترجمه شد",
   persian: "این آهنگ فارسی است",

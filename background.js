@@ -19,11 +19,11 @@ const DEFAULTS = {
   style: "poetic",         // poetic | balanced | literal
   cacheEnabled: true,
   cacheMax: 400,           // حداکثر تعداد آهنگ‌های کش‌شده
-  minIntervalMs: 900,      // فاصلهٔ حداقلی بین درخواست‌ها (تنظیم داخلی)
-  backoffMs: 2200,         // مکث اولیهٔ تلاش مجدد (تنظیم داخلی)
-  retryAfterCapMs: 30000,  // سقف انتظار برای header «Retry-After» (تنظیم داخلی)
-  fetchTimeoutMs: 25000,   // سقف هر تلاش fetch — قبلاً ۹۰ ثانیه بود و دکمه «در حال ترجمه» دقیق‌ها می‌چرخید
-  deadlineMs: 120000       // حداکثر زمان کل ترجمهٔ یک آهنگ؛ بعدش خطای timeout (تنظیم داخلی)
+  minIntervalMs: 600,      // فاصلهٔ حداقلی بین درخواست‌ها (تنظیم داخلی)
+  backoffMs: 1200,         // مکث اولیهٔ تلاش مجدد (تنظیم داخلی)
+  retryAfterCapMs: 5000,   // سقف انتظار برای header «Retry-After» (تنظیم داخلی)
+  fetchTimeoutMs: 15000,   // سقف هر تلاش fetch
+  deadlineMs: 60000        // حداکثر زمان کل ترجمهٔ یک آهنگ
 };
 
 const PROVIDERS = {
@@ -112,6 +112,21 @@ function faError(e) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function sleepAbortable(ms, signal) {
+  if (!signal) return sleep(ms);
+  if (signal.aborted) return Promise.reject(new Error("canceled"));
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(t);
+      reject(new Error("canceled"));
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 /* ---------------- storage ( سازگار با Firefox و Chrome ) ---------------- */
 
@@ -316,12 +331,11 @@ async function callProvider(settings, messages, opts) {
     headers["X-Title"] = "TaraneYab";
   }
 
-  const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : 2200;
-  const raCap = (typeof settings.retryAfterCapMs === "number" && settings.retryAfterCapMs > 0) ? settings.retryAfterCapMs : 30000;
-  const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : 25000;
+  const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : 1200;
+  const raCap = (typeof settings.retryAfterCapMs === "number" && settings.retryAfterCapMs > 0) ? settings.retryAfterCapMs : 5000;
+  const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : 15000;
   let lastErr = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    // لغو خارجی (عوض‌شدن آهنگ) و ضرب‌الاجل کل، بدون تلاش مجدد
+  for (let attempt = 0; attempt < 2; attempt++) {
     if (o.signal && o.signal.aborted) throw new Error("canceled");
     if (o.deadlineAt && Date.now() > o.deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
 
@@ -344,28 +358,33 @@ async function callProvider(settings, messages, opts) {
       }
       const errText = await res.text().catch(() => "");
       lastErr = new Error("http-" + res.status + (errText ? ": " + errText.slice(0, 240) : ""));
-      if (res.status === 429 || res.status >= 500) {
+      if (attempt === 0 && (res.status === 429 || res.status >= 500)) {
         const ra = parseInt((res.headers && res.headers.get("retry-after")) || "", 10);
-        // «Retry-After» سرور می‌تواند بزرگ باشد؛ سقف می‌گذاریم تا صف قفل نشود
-        let wait = attempt === 0 ? (ra > 0 ? ra * 1000 : backoff) : backoff * 3;
+        let wait = ra > 0 ? ra * 1000 : backoff;
         wait = Math.min(wait, raCap);
         if (o.deadlineAt && Date.now() + wait >= o.deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
-        await sleep(wait);
+        await sleepAbortable(wait, o.signal);
         continue;
       }
-      throw lastErr; // 401/403/404 و ... — تکرار بی‌فایده است
+      throw lastErr;
     } catch (e) {
       if (e && e.name === "AbortError") {
-        if (o.signal && o.signal.aborted) throw new Error("canceled"); // لغو خارجی، نه تایم‌اوت
+        if (o.signal && o.signal.aborted) throw new Error("canceled");
         lastErr = new Error("timeout");
-        await sleep(backoff);
+        if (attempt === 0) {
+          await sleepAbortable(backoff, o.signal);
+          continue;
+        }
+        throw lastErr;
+      }
+      if (e && /^http-/.test(String(e.message))) throw e;
+      if (e && /^(canceled|timeout)/.test(String(e.message))) throw e;
+      lastErr = e;
+      if (attempt === 0) {
+        await sleepAbortable(backoff, o.signal);
         continue;
       }
-      if (e && /^http-/.test(String(e.message))) throw e; // خطای HTTP غیرقابل‌تکرار
-      if (e && /^(canceled|timeout)/.test(String(e.message))) throw e; // لغو/ضرب‌الاجل
-      lastErr = e;
-      await sleep(backoff);
-      continue;
+      throw lastErr;
     } finally {
       if (o.signal) o.signal.removeEventListener("abort", onExtAbort);
       clearTimeout(timer);
@@ -550,48 +569,68 @@ async function fetchLyricsFromProviders(song, settings) {
     return out;
   }
 
-  if (settings.lrclibEnabled !== false) {
-    try {
-      let url = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(artist)}&track_name=${encodeURIComponent(title)}`;
-      let res = await fetchWithTimeout(url, 7000);
-      if (res.ok) {
-        let data = await res.json();
-        let lrc = data.syncedLyrics || data.plainLyrics;
-        if (lrc) {
-          const parsed = parseLrc(lrc);
-          if (parsed && parsed.lines.length > 0) {
-            return cacheHit({ source: "lrclib", isSynced: !!data.syncedLyrics, items: parsed.items, lines: parsed.lines });
-          }
-        }
-      }
-
-      const queries = [];
-      queries.push({ q: (title + " " + artist).trim(), t: title, a: artist });
-      const cleanT = cleanTrackTitle(title);
-      const cleanA = primaryArtist(artist);
-      if ((cleanT && cleanT !== title) || (cleanA && cleanA !== artist)) {
-        queries.push({ q: ((cleanT || title) + " " + (cleanA || artist)).trim(), t: cleanT || title, a: cleanA || artist });
-      }
-
-      for (const qObj of queries) {
-        url = `https://lrclib.net/api/search?q=${encodeURIComponent(qObj.q)}`;
-        res = await fetchWithTimeout(url, 8000);
-        if (res.ok) {
-          let list = await res.json();
-          let best = pickBestLrclibMatch(list, qObj.t, qObj.a);
-          if (best) {
-            let lrc = best.syncedLyrics || best.plainLyrics;
-            const parsed = parseLrc(lrc);
-            if (parsed && parsed.lines.length > 0) {
-              return cacheHit({ source: "lrclib", isSynced: !!best.syncedLyrics, items: parsed.items, lines: parsed.lines });
-            }
-          }
-        }
-      }
-    } catch (e) {}
+  if (settings.lrclibEnabled === false) {
+    return { result: null, disabled: true };
   }
 
-  return null;
+  let hadNetworkError = false;
+  try {
+    let url = `https://lrclib.net/api/get?artist_name=${encodeURIComponent(artist)}&track_name=${encodeURIComponent(title)}`;
+    let res = await fetchWithTimeout(url, 6000);
+    if (res.ok) {
+      let data = await res.json();
+      let lrc = data.syncedLyrics || data.plainLyrics;
+      if (lrc) {
+        const parsed = parseLrc(lrc);
+        if (parsed && parsed.lines.length > 0) {
+          return { result: cacheHit({ source: "lrclib", isSynced: !!data.syncedLyrics, items: parsed.items, lines: parsed.lines }) };
+        }
+      }
+    } else if (res.status >= 500) {
+      hadNetworkError = true;
+    }
+
+    const cleanT = cleanTrackTitle(title);
+    const cleanA = primaryArtist(artist);
+    const queries = [
+      { url: `https://lrclib.net/api/search?q=${encodeURIComponent((title + " " + artist).trim())}`, t: title, a: artist }
+    ];
+    if ((cleanT && cleanT !== title) || (cleanA && cleanA !== artist)) {
+      queries.push({
+        url: `https://lrclib.net/api/search?q=${encodeURIComponent(((cleanT || title) + " " + (cleanA || artist)).trim())}`,
+        t: cleanT || title,
+        a: cleanA || artist
+      });
+    }
+    if (cleanA) {
+      queries.push({
+        url: `https://lrclib.net/api/search?track_name=${encodeURIComponent(cleanT || title)}&artist_name=${encodeURIComponent(cleanA)}`,
+        t: cleanT || title,
+        a: cleanA
+      });
+    }
+
+    for (const qObj of queries) {
+      res = await fetchWithTimeout(qObj.url, 7000);
+      if (res.ok) {
+        let list = await res.json();
+        let best = pickBestLrclibMatch(list, qObj.t, qObj.a);
+        if (best) {
+          let lrc = best.syncedLyrics || best.plainLyrics;
+          const parsed = parseLrc(lrc);
+          if (parsed && parsed.lines.length > 0) {
+            return { result: cacheHit({ source: "lrclib", isSynced: !!best.syncedLyrics, items: parsed.items, lines: parsed.lines }) };
+          }
+        }
+      } else if (res.status >= 500) {
+        hadNetworkError = true;
+      }
+    }
+  } catch (e) {
+    hadNetworkError = true;
+  }
+
+  return hadNetworkError ? { result: null, error: "اتصال به LRCLIB برقرار نشد" } : { result: null, notFound: true };
 }
 
 /* ---------------- ابزارهای تنظیمات ---------------- */
@@ -762,8 +801,17 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           break;
         case "fetchExternalLyrics": {
           const settings = await getSettings();
-          const res = await fetchLyricsFromProviders(msg.song, settings);
-          sendResponse({ ok: true, result: res });
+          const out = await fetchLyricsFromProviders(msg.song, settings);
+          if (out && out.error) {
+            sendResponse({ ok: false, error: out.error });
+          } else {
+            sendResponse({
+              ok: true,
+              result: out ? out.result : null,
+              notFound: !!(out && out.notFound),
+              disabled: !!(out && out.disabled)
+            });
+          }
           break;
         }
         case "test":

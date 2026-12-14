@@ -20,7 +20,10 @@
     "a[data-testid='now-playing-track-link']",
     "[data-testid='track-info-name'] a",
     "[data-testid^='now-playing-widget'] a[href^='/track/']",
-    "aside[aria-label='Now playing view'] a[href^='/track/']"
+    "footer a[href^='/track/']",
+    "[data-testid='now-playing-bar'] a[href^='/track/']",
+    "aside[aria-label='Now playing view'] a[href^='/track/']",
+    "aside a[href^='/track/']"
   ];
   const ARTIST_SELS = [
     "[data-testid='now-playing-widget'] [data-testid='context-item-info-artist']",
@@ -29,7 +32,10 @@
     "[data-testid='track-info-artists'] a",
     "[data-testid^='now-playing-widget'][data-testid$='-byline']",
     "[data-testid^='now-playing-widget'] a[href^='/artist/']",
-    "aside[aria-label='Now playing view'] a[href^='/artist/']"
+    "footer a[href^='/artist/']",
+    "[data-testid='now-playing-bar'] a[href^='/artist/']",
+    "aside[aria-label='Now playing view'] a[href^='/artist/']",
+    "aside a[href^='/artist/']"
   ];
   const TRACKLINK_SELS = [
     "a[data-testid='now-playing-track-link']",
@@ -37,7 +43,10 @@
     "[data-testid='context-item-info-title'] a[href^='/track/']",
     "a[data-testid='context-item-info-title'][href^='/track/']",
     "[data-testid='track-info-name'] a",
-    "aside[aria-label='Now playing view'] a[href^='/track/']"
+    "footer a[href^='/track/']",
+    "[data-testid='now-playing-bar'] a[href^='/track/']",
+    "aside[aria-label='Now playing view'] a[href^='/track/']",
+    "aside a[href^='/track/']"
   ];
 
   function queryFirst(sels, root) {
@@ -105,10 +114,11 @@
   const state = {
     settings: { enabled: true },
     trackId: "", title: "", artist: "", nowSig: "",
+    songGen: 0,            // شمارندهٔ نسل آهنگ برای لغو ایمن پاسخ‌های قدیمی
     map: new Map(),        // متن خط اصلی -> ترجمهٔ فارسی
     lastReqKey: "",
     busy: false,
-    status: "idle",        // idle | busy | done | persian | error | off
+    status: "idle",        // idle | busy | searching | notfound | done | persian | error | off
     errorText: "",
     errorUntil: 0,
     noLyricsTicks: 0,
@@ -116,6 +126,7 @@
     inflightSong: null,    // آهنگی که درخواستش در جریان است (برای لغو)
     gatherTimer: 0, sweepTimer: 0,
     fallbackCheckedSig: "",
+    fallbackSource: "LRCLIB",
     fallbackItems: [], fallbackLines: [],
     lastActiveIdx: -1,
     extractedCardColor: null,
@@ -163,6 +174,15 @@
   }
 
   function lyricEls() { return Array.from(document.querySelectorAll(LINE_SEL)); }
+
+  function gatherSourceEls() {
+    const all = lyricEls();
+    const native = all.filter((el) => !el.closest("#lyrify-native-card, #lyrify-full-view"));
+    if (native.length) return native;
+    const cardLines = all.filter((el) => el.closest("#lyrify-native-card"));
+    if (cardLines.length) return cardLines;
+    return all.filter((el) => el.closest("#lyrify-full-view"));
+  }
 
   /* پیام خطای خوانا روی صفحه — خطا فقط در tooltip دکمه پنهان می‌ماند و
    * کاربر نمی‌فهمد چرا «در حال ترجمه…» مانده؛ این باکس ۱۰ ثانیه دیده می‌شود */
@@ -248,9 +268,10 @@
     state.sweepTimer = setTimeout(() => {
       state.sweepTimer = 0;
       sweep();
-      if (!state.map.size && !state.busy && state.status !== "done" &&
-          state.status !== "persian" && state.status !== "off" &&
-          Date.now() > state.errorUntil && lyricEls().length) {
+      if (!state.map.size && !state.busy &&
+          state.status !== "done" && state.status !== "persian" &&
+          state.status !== "off" && state.status !== "notfound" &&
+          Date.now() > state.errorUntil && gatherSourceEls().length) {
         scheduleGather(700);
       }
     }, 250);
@@ -284,19 +305,19 @@
 
   function hasRealNativeLyrics(root) {
     const scope = root || document;
-    if (scope.querySelectorAll(LINE_SEL).length >= 3) return true;
+    const nativeLines = Array.from(scope.querySelectorAll(LINE_SEL))
+      .filter((el) => !el.closest("#lyrify-native-card, #lyrify-full-view"));
+    if (nativeLines.length >= 3) return true;
     const sec = scope.querySelector("[data-testid='lyrics-npv-section']");
     if (!sec) return false;
-    if (sec.querySelectorAll("[data-testid='lyrics-line'], [data-testid='fullscreen-lyric']").length >= 3) {
-      return true;
-    }
+    const secLines = Array.from(sec.querySelectorAll("[data-testid='lyrics-line'], [data-testid='fullscreen-lyric']"))
+      .filter((el) => !el.closest("#lyrify-native-card, #lyrify-full-view"));
+    if (secLines.length >= 3) return true;
     const txt = normText(sec.textContent || "");
-    if (!txt) return false;
-    if (/couldn.?t load|couldn.?t find|don.?t have|don.?t know|still working|no lyrics|unavailable|نتوانست|در دسترس نیست|موجود نیست|نداریم|پیدا نشد/i.test(txt)) {
+    if (!txt || /couldn.?t load|couldn.?t find|don.?t have|don.?t know|still working|no lyrics|unavailable|نتوانست|در دسترس نیست|موجود نیست|نداریم|پیدا نشد/i.test(txt)) {
       return false;
     }
-    const pCount = sec.querySelectorAll("p, button, [role='button']").length;
-    return pCount >= 3 && txt.length > 60;
+    return false;
   }
 
   function pollNowPlaying() {
@@ -546,6 +567,28 @@
       }
     }
 
+    // ۵. پشتیبان نهایی: یافتن نزدیک‌ترین والد عمودی دربرگیرندهٔ هدر یا کاور داخل سایدبار
+    const anyHeaderAnchor = viewport.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image'], a[href^='/track/'], img[src*='scdn.co']");
+    if (anyHeaderAnchor) {
+      let block = anyHeaderAnchor;
+      while (block.parentElement && block.parentElement !== viewport && block.parentElement !== rightSidebar) {
+        const p = block.parentElement;
+        if (isVerticalContainer(p) && p.children.length >= 1) {
+          return {
+            container: p,
+            beforeEl: block.nextElementSibling
+          };
+        }
+        block = p;
+      }
+      if (isVerticalContainer(viewport)) {
+        return {
+          container: viewport,
+          beforeEl: block.nextElementSibling
+        };
+      }
+    }
+
     return null;
   }
 
@@ -751,12 +794,17 @@
 
   function applySpotifyTypography(card, fullView) {
     try {
+      const titleSample = document.querySelector("[data-testid='context-item-info-title']")
+        || document.querySelector("aside h1, aside h2, main h1");
       const rootStyle = window.getComputedStyle(document.documentElement);
       const bodyStyle = window.getComputedStyle(document.body);
-      const encoreStack = rootStyle.getPropertyValue("--encore-body-font-stack").trim()
+      const sampleFont = titleSample ? (window.getComputedStyle(titleSample).fontFamily || "").trim() : "";
+      const titleStack = rootStyle.getPropertyValue("--encore-title-font-stack").trim()
+        || bodyStyle.getPropertyValue("--encore-title-font-stack").trim();
+      const bodyStack = rootStyle.getPropertyValue("--encore-body-font-stack").trim()
         || bodyStyle.getPropertyValue("--encore-body-font-stack").trim();
       const bodyFont = (bodyStyle.fontFamily || "").trim();
-      const fontStack = encoreStack || (bodyFont ? bodyFont : "");
+      const fontStack = sampleFont || titleStack || bodyStack || bodyFont || "";
       if (fontStack) {
         if (card) card.style.setProperty("--lyrify-font-family", fontStack);
         if (fullView) fullView.style.setProperty("--lyrify-font-family", fontStack);
@@ -764,9 +812,17 @@
     } catch (e) {}
   }
 
-  function renderFallbackLyrics(items, lines) {
+  function formatSourceLabel(src) {
+    const s = String(src || "lrclib").toLowerCase();
+    if (s === "lrclib") return "LRCLIB";
+    return s.toUpperCase();
+  }
+
+  function renderFallbackLyrics(items, lines, source) {
     state.fallbackItems = items;
     state.fallbackLines = lines;
+    if (source) state.fallbackSource = formatSourceLabel(source);
+    const sourceText = "(" + (state.fallbackSource || "LRCLIB") + ")";
 
     const rightSidebar = findRightSidebar();
 
@@ -785,15 +841,28 @@
         const header = document.createElement("div");
         header.className = "lyrify-card-header";
         header.innerHTML = `
-          <span class="lyrify-card-title">Lyrics</span>
-          <button class="lyrify-expand-btn" title="Fullscreen" type="button">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
-            </svg>
-          </button>
+          <div class="lyrify-card-title-wrap">
+            <span class="lyrify-card-title">Lyrics</span>
+            <span class="lyrify-source-tag"></span>
+          </div>
+          <div class="lyrify-header-actions">
+            <button class="lyrify-expand-btn" title="بزرگ‌نمایی" type="button">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                <path d="M1.5 2A1.5 1.5 0 0 0 0 3.5v9A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 14.5 2h-13zm0 1.5h13v9h-13v-9z"/>
+              </svg>
+            </button>
+            <button class="lyrify-card-fs-btn" title="تمام‌صفحه" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+              </svg>
+            </button>
+          </div>
         `;
         header.querySelector(".lyrify-expand-btn").addEventListener("click", () => {
-          openFullView(state.fallbackItems, state.fallbackLines);
+          openFullView(state.fallbackItems, state.fallbackLines, false);
+        });
+        header.querySelector(".lyrify-card-fs-btn").addEventListener("click", () => {
+          openFullView(state.fallbackItems, state.fallbackLines, true);
         });
         card.appendChild(header);
 
@@ -817,6 +886,9 @@
         placeCardAfterArtwork(card, rightSidebar);
       }
 
+      const tagEl = card.querySelector(".lyrify-source-tag");
+      if (tagEl) tagEl.textContent = sourceText;
+
       applySpotifyTypography(card, null);
       applyCardDynamicColor(card, null);
 
@@ -836,10 +908,74 @@
     sweep();
   }
 
-  function openFullView(items, lines) {
+  function updateFullViewBounds(full) {
+    if (!full) return;
+    const isNativeFs = document.fullscreenElement === full || document.mozFullScreenElement === full || document.webkitFullscreenElement === full;
+    full.classList.toggle("is-browser-fullscreen", !!isNativeFs);
+    if (isNativeFs) {
+      full.style.setProperty("--lyrify-full-top", "0px");
+      full.style.setProperty("--lyrify-full-bottom", "0px");
+      return;
+    }
+    let topPx = 0;
+    let bottomPx = 0;
+    const topNav = document.querySelector("[data-testid='global-nav-bar'], .Root__globalNav, header");
+    if (topNav) {
+      const r = topNav.getBoundingClientRect();
+      if (r.height > 10 && r.bottom > 0 && r.bottom < 140) {
+        topPx = Math.max(0, Math.floor(r.bottom));
+      }
+    }
+    const bar = document.querySelector("footer[data-testid='now-playing-bar'], .Root__now-playing-bar");
+    if (bar) {
+      const r = bar.getBoundingClientRect();
+      if (r.height > 20 && r.top > window.innerHeight * 0.5 && r.top <= window.innerHeight) {
+        bottomPx = Math.max(0, Math.floor(window.innerHeight - r.top));
+      }
+    }
+    full.style.setProperty("--lyrify-full-top", topPx + "px");
+    full.style.setProperty("--lyrify-full-bottom", bottomPx + "px");
+  }
+
+  function toggleFullElement(full) {
+    if (!full) return;
+    const active = document.fullscreenElement || document.mozFullScreenElement || document.webkitFullscreenElement;
+    if (active) {
+      const exitFn = document.exitFullscreen || document.mozCancelFullScreen || document.webkitExitFullscreen;
+      if (exitFn) exitFn.call(document).catch(() => {});
+    } else {
+      const reqFn = full.requestFullscreen || full.mozRequestFullScreen || full.webkitRequestFullscreen;
+      if (reqFn) {
+        Promise.resolve(reqFn.call(full)).catch(() => {});
+      }
+    }
+  }
+
+  function closeFullView() {
+    const full = document.getElementById("lyrify-full-view");
+    if (!full) return;
+    const active = document.fullscreenElement || document.mozFullScreenElement || document.webkitFullscreenElement;
+    if (active === full) {
+      const exitFn = document.exitFullscreen || document.mozCancelFullScreen || document.webkitExitFullscreen;
+      if (exitFn) exitFn.call(document).catch(() => {});
+    }
+    if (full._onResize) window.removeEventListener("resize", full._onResize);
+    if (full._onFsChange) {
+      document.removeEventListener("fullscreenchange", full._onFsChange);
+      document.removeEventListener("webkitfullscreenchange", full._onFsChange);
+      document.removeEventListener("mozfullscreenchange", full._onFsChange);
+    }
+    full.remove();
+  }
+
+  function openFullView(items, lines, enterBrowserFullscreen) {
     let full = document.getElementById("lyrify-full-view");
     if (full) {
-      full.remove();
+      if (enterBrowserFullscreen) {
+        toggleFullElement(full);
+      } else {
+        closeFullView();
+      }
       return;
     }
     const useLines = (lines && lines.length) ? lines : state.fallbackLines;
@@ -848,11 +984,31 @@
     full = document.createElement("div");
     full.id = "lyrify-full-view";
     full.innerHTML = `
-      <button class="lyrify-close-btn" type="button" title="بستن">✕</button>
+      <div class="lyrify-full-topbar">
+        <div class="lyrify-full-source">Lyrics<span>(${state.fallbackSource || "LRCLIB"})</span></div>
+        <div class="lyrify-full-controls">
+          <button class="lyrify-fullscreen-btn" type="button" title="تمام‌صفحه">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+            </svg>
+          </button>
+          <button class="lyrify-close-btn" type="button" title="بستن">✕</button>
+        </div>
+      </div>
       <div class="lyrify-full-inner"></div>
     `;
     document.body.appendChild(full);
-    full.querySelector(".lyrify-close-btn").addEventListener("click", () => full.remove());
+
+    updateFullViewBounds(full);
+    full._onResize = () => updateFullViewBounds(full);
+    full._onFsChange = () => updateFullViewBounds(full);
+    window.addEventListener("resize", full._onResize);
+    document.addEventListener("fullscreenchange", full._onFsChange);
+    document.addEventListener("webkitfullscreenchange", full._onFsChange);
+    document.addEventListener("mozfullscreenchange", full._onFsChange);
+
+    full.querySelector(".lyrify-fullscreen-btn").addEventListener("click", () => toggleFullElement(full));
+    full.querySelector(".lyrify-close-btn").addEventListener("click", () => closeFullView());
 
     applySpotifyTypography(null, full);
     applyCardDynamicColor(null, full);
@@ -869,12 +1025,13 @@
 
     sweep();
     updateActiveLines(state.lastActiveIdx);
+    if (enterBrowserFullscreen) toggleFullElement(full);
   }
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       const full = document.getElementById("lyrify-full-view");
-      if (full) full.remove();
+      if (full) closeFullView();
     }
   });
 
@@ -883,14 +1040,16 @@
     if (btn) {
       const full = document.getElementById("lyrify-full-view");
       if (full) {
-        full.remove();
+        closeFullView();
       } else if (state.fallbackItems && state.fallbackItems.length) {
-        openFullView(state.fallbackItems, state.fallbackLines);
+        openFullView(state.fallbackItems, state.fallbackLines, false);
       }
     }
   });
 
   function onSongChange() {
+    state.songGen++;
+    state.busy = false;
     stopSync();
     stopSidebarObserver();
     removeFallbackUI();
@@ -908,6 +1067,7 @@
     state.fallbackItems = [];
     state.fallbackLines = [];
     state.fallbackCheckedSig = "";
+    state.fallbackSource = "LRCLIB";
     state.lastActiveIdx = -1;
     state.extractedCardColor = null;
     state.extractedInactiveColor = null;
@@ -915,7 +1075,7 @@
     preloadCoverColor();
     clearInjected();
     setStatus("idle");
-    scheduleGather(800);
+    scheduleGather(600);
   }
 
   function scheduleGather(delay) {
@@ -925,10 +1085,11 @@
 
   async function gatherAndTranslate() {
     if (!state.settings.enabled) { setStatus("off"); return; }
-    if (state.busy) { scheduleGather(2000); return; }
+    if (state.busy) { scheduleGather(1500); return; }
     if (Date.now() < state.errorUntil) { setStatus("error"); return; }
 
-    const els = lyricEls();
+    const myGen = state.songGen;
+    const els = gatherSourceEls();
     const texts = els.map(getOriginalText);
     const real = texts.filter(isTranslatable);
 
@@ -940,31 +1101,44 @@
       const songInfo = readSongInfo();
       const checkKey = (songInfo.trackId || "") + "|" + (songInfo.title || "") + "|" + (songInfo.artist || "");
       if (songInfo.title && state.fallbackCheckedSig === checkKey) {
-        setStatus(state.map.size ? "done" : "idle");
+        setStatus(state.map.size ? "done" : (state.status === "notfound" ? "notfound" : "idle"));
         return;
       }
       if (++state.noLyricsTicks >= 1) {
         if (songInfo.title) {
+          setStatus("searching");
           try {
             state.noLyricsTicks = 0;
             const extRes = await sendMessage({ type: "fetchExternalLyrics", song: { title: songInfo.title, artist: songInfo.artist } });
+            if (myGen !== state.songGen) return;
+            if (extRes && !extRes.ok && extRes.error) {
+              state.errorText = extRes.error;
+              state.errorUntil = Date.now() + 30000;
+              setStatus("error");
+              showToast(extRes.error);
+              return;
+            }
             if (extRes && extRes.ok) {
               state.fallbackCheckedSig = checkKey;
               if (extRes.result && extRes.result.lines && extRes.result.lines.length) {
                 const res = extRes.result;
-                renderFallbackLyrics(res.items || [], res.lines);
+                renderFallbackLyrics(res.items || [], res.lines, res.source);
                 if (res.lines.length >= 3) {
-                  scheduleGather(150);
+                  scheduleGather(120);
                 }
                 return;
               }
+              setStatus("notfound");
+              return;
             }
-          } catch (err) {}
+          } catch (err) {
+            if (myGen !== state.songGen) return;
+          }
         }
         setStatus(state.map.size ? "done" : "idle");
         return;
       }
-      scheduleGather(900);
+      scheduleGather(700);
       return;
     }
     state.noLyricsTicks = 0;
@@ -981,7 +1155,10 @@
       lyricsHash: hashStr(texts.join("\n"))
     };
     const reqKey = (song.trackId || song.title) + ":" + song.lyricsHash;
-    if (reqKey === state.lastReqKey && state.map.size) return;
+    if (reqKey === state.lastReqKey && state.map.size) {
+      setStatus("done", true);
+      return;
+    }
     state.lastReqKey = reqKey;
 
     state.busy = true;
@@ -989,23 +1166,27 @@
     state.inflightSong = song;
     let wdTimer = 0;
     try {
-      /* watchdog: پاسخ باید حداکثر تا ۷ ثانیه برسد؛ وگرنه شبکه/پرووایدر
-       * مقصد در دسترس نیست و باید خطا دیده شود، نه «در حال ترجمهٔ» بی‌پایان
-       * (درخواستِ background ادامه می‌یابد و نتیجه در کش می‌نشیند) */
       const watchdog = new Promise((_, rej) => {
-        wdTimer = setTimeout(() => rej(new Error("watchdog")), 7000);
+        wdTimer = setTimeout(() => rej(new Error("watchdog")), 28000);
       });
       const r = await Promise.race([
         sendMessage({ type: "translate", song, lines: real }),
         watchdog
       ]);
-      // اگر وسط درخواست آهنگ عوض شد، نتیجه را دور بریز و برای آهنگ جدید
-      // زمان‌بندی کن (درخواست قدیمی خودش با پیام abort لغو شده است)
-      if (pollSig() !== state.nowSig) { scheduleGather(400); return; }
+      if (myGen !== state.songGen) return;
+      if (pollSig() !== state.nowSig) {
+        setStatus("idle");
+        scheduleGather(300);
+        return;
+      }
       if (!r || !r.ok) {
-        if (r && r.code === "canceled") { scheduleGather(1500); return; } // لغو (مثل تب دیگر)
+        if (r && r.code === "canceled") {
+          setStatus("idle");
+          scheduleGather(800);
+          return;
+        }
         state.errorText = (r && r.error) || "خطای ناشناخته";
-        state.errorUntil = Date.now() + 60000; // یک دقیقه تلاش مجدد خودکار نمی‌کنیم
+        state.errorUntil = Date.now() + 60000;
         setStatus("error");
         showToast(state.errorText);
         return;
@@ -1014,7 +1195,12 @@
       setStatus("done", r.fromCache);
       sweep();
     } catch (e) {
-      if (pollSig() !== state.nowSig) return; // خطای مربوط به آهنگ قبلی، رها کن
+      if (myGen !== state.songGen) return;
+      if (pollSig() !== state.nowSig) {
+        setStatus("idle");
+        scheduleGather(300);
+        return;
+      }
       state.errorText = (String((e && e.message) || e) === "watchdog")
         ? "پاسخی از موتور ترجمه دریافت نشد — احتمالاً سرور پرووایدر از این شبکه در دسترس نیست (فیلتر/تحریم؟). با VPN یا پرووایدر/مدل دیگر امتحان کن؛ برای تلاش مجدد کلیک کن"
         : String((e && e.message) || e);
@@ -1023,8 +1209,10 @@
       showToast(state.errorText);
     } finally {
       clearTimeout(wdTimer);
-      state.busy = false;
-      state.inflightSong = null;
+      if (myGen === state.songGen) {
+        state.busy = false;
+        state.inflightSong = null;
+      }
     }
   }
 
@@ -1049,10 +1237,11 @@
 
   async function onButtonClick() {
     if (state.busy) return;
-    if (state.status === "error") {
-      // کلیک روی حالت خطا = تلاش دوباره
+    if (state.status === "error" || state.status === "notfound") {
+      // کلیک روی حالت خطا یا پیدانشدن = تلاش دوباره
       state.errorUntil = 0;
       state.lastReqKey = "";
+      state.fallbackCheckedSig = "";
       state.status = "idle";
       scheduleGather(100);
       return;
@@ -1075,11 +1264,17 @@
     const b = document.getElementById("fal-btn");
     if (!b) return;
     b.className = "fal-" + kind;
-    const hasLines = !!lyricEls().length;
-    b.classList.toggle("fal-idlepage", !hasLines);
+    const hasLines = !!gatherSourceEls().length;
+    b.classList.toggle("fal-idlepage", !hasLines && kind !== "searching" && kind !== "error");
     if (kind === "busy") {
       b.title = "در حال ترجمه…" + (typeof arg === "number" ? " (" + arg + " خط)" : "");
       b.textContent = "در حال ترجمه…";
+    } else if (kind === "searching") {
+      b.title = "در حال جستجوی لایریک در LRCLIB…";
+      b.textContent = "جستجوی لایریک…";
+    } else if (kind === "notfound") {
+      b.title = "لایریک این آهنگ در اسپاتیفای و LRCLIB پیدا نشد — برای تلاش دوباره کلیک کن";
+      b.textContent = "لایریک پیدا نشد";
     } else if (kind === "done") {
       b.title = "ترجمه شد" + (arg ? " (از کش)" : "");
       b.textContent = "ترجمه: روشن";

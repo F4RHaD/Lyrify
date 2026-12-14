@@ -145,7 +145,7 @@
   --lyrics-color-inactive: rgba(215, 215, 215, 0.72);
   --lyrics-color-passed: rgba(255, 255, 255, 0.92);
   --lyrics-color-background: #242424;
-  --lyrify-font: var(--lyrify-font-family, var(--encore-body-font-stack, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif));
+  --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, var(--encore-body-font-stack, SpotifyMixUITitle, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)));
   background: var(--lyrics-color-background) !important;
   border-radius: 8px !important;
   padding: 16px !important;
@@ -177,9 +177,17 @@
   display: flex !important;
   justify-content: space-between !important;
   align-items: center !important;
-  margin-bottom: 12px !important;
+  margin-bottom: 14px !important;
   width: 100% !important;
   box-sizing: border-box !important;
+  gap: 8px !important;
+}
+
+#lyrify-native-card .lyrify-card-title-wrap {
+  display: flex !important;
+  align-items: baseline !important;
+  gap: 6px !important;
+  min-width: 0 !important;
 }
 
 #lyrify-native-card .lyrify-card-title {
@@ -190,12 +198,28 @@
   letter-spacing: -0.02em !important;
 }
 
-#lyrify-native-card .lyrify-expand-btn {
+#lyrify-native-card .lyrify-source-tag {
+  font-family: var(--lyrify-font) !important;
+  font-size: 0.72rem !important;
+  font-weight: 500 !important;
+  color: rgba(255, 255, 255, 0.65) !important;
+  letter-spacing: 0 !important;
+}
+
+#lyrify-native-card .lyrify-header-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex-shrink: 0 !important;
+}
+
+#lyrify-native-card .lyrify-expand-btn,
+#lyrify-native-card .lyrify-card-fs-btn {
   background: transparent !important;
   border: none !important;
-  color: rgba(255, 255, 255, 0.75) !important;
+  color: rgba(255, 255, 255, 0.78) !important;
   cursor: pointer !important;
-  padding: 4px !important;
+  padding: 5px !important;
   border-radius: 50% !important;
   display: flex !important;
   align-items: center !important;
@@ -203,13 +227,14 @@
   transition: color 0.15s ease, transform 0.15s ease;
 }
 
-#lyrify-native-card .lyrify-expand-btn:hover {
+#lyrify-native-card .lyrify-expand-btn:hover,
+#lyrify-native-card .lyrify-card-fs-btn:hover {
   color: #ffffff !important;
-  transform: scale(1.12) !important;
+  transform: scale(1.1) !important;
 }
 
 #lyrify-native-card .lyrify-lines-container {
-  max-height: 240px !important;
+  max-height: 255px !important;
   overflow-x: hidden !important;
   overflow-y: hidden !important;
   position: relative !important;
@@ -224,7 +249,7 @@
 }
 
 #lyrify-native-card.expanded .lyrify-lines-container {
-  max-height: 460px !important;
+  max-height: 480px !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
   -webkit-mask-image: none;
@@ -233,7 +258,7 @@
 
 #lyrify-native-card .lyrify-show-more-btn {
   align-self: flex-end !important;
-  background: #ffffff !important;
+  background: rgba(255, 255, 255, 0.85) !important;
   color: #000000 !important;
   border: none !important;
   border-radius: 9999px !important;
@@ -250,21 +275,21 @@
 
 #lyrify-native-card .lyrify-show-more-btn:hover {
   transform: scale(1.04) !important;
-  background: #f0f0f0 !important;
+  background: #ffffff !important;
 }
 
-/* خطوط لیریک و وضعیت سینک */
+/* خطوط لیریک و وضعیت سینک — دقیقاً هم‌سایز و هم‌فونت با کارت اسپاتیفای */
 .lyrify-line-item {
-  margin-bottom: 14px !important;
-  font-family: var(--lyrify-font, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, sans-serif) !important;
-  font-size: 1.25rem !important;
+  margin-bottom: 16px !important;
+  font-family: var(--lyrify-font) !important;
+  font-size: 1.5rem !important;
   font-weight: 700 !important;
-  line-height: 1.3 !important;
+  line-height: 1.25 !important;
   letter-spacing: -0.025em !important;
   color: var(--lyrics-color-inactive) !important;
   opacity: 1 !important;
   transition: opacity 0.22s ease, color 0.22s ease !important;
-  cursor: pointer;
+  cursor: default;
   width: 100% !important;
   box-sizing: border-box !important;
   white-space: normal !important;
@@ -289,10 +314,10 @@
 
 .lyrify-line-item .fal-translation {
   font-family: "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif !important;
-  font-size: 0.78rem !important;
+  font-size: 0.85rem !important;
   font-weight: 500 !important;
-  line-height: 1.45 !important;
-  margin-top: 4px !important;
+  line-height: 1.48 !important;
+  margin-top: 5px !important;
   direction: rtl !important;
   unicode-bidi: isolate !important;
   text-align: left !important;
@@ -306,27 +331,96 @@
   color: var(--lyrics-color-active) !important;
 }
 
-/* ---------------- نمای تمام‌صفحه / بزرگ لایریک (مشابه عکس ۱) ---------------- */
+/* ---------------- نمای بزرگ / تمام‌صفحه لایریک ---------------- */
 #lyrify-full-view {
   --lyrics-color-active: rgba(255, 255, 255, 1);
   --lyrics-color-inactive: rgba(215, 215, 215, 0.72);
   --lyrics-color-passed: rgba(255, 255, 255, 0.85);
+  --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, var(--encore-body-font-stack, SpotifyMixUITitle, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, sans-serif)));
   position: fixed !important;
-  top: 64px !important;
+  top: var(--lyrify-full-top, 0px) !important;
   left: 0 !important;
   right: 0 !important;
-  bottom: 90px !important;
-  z-index: 99999 !important;
+  bottom: var(--lyrify-full-bottom, 0px) !important;
+  width: 100vw !important;
+  z-index: 2147482000 !important;
   background: #121212;
   overflow-y: auto !important;
   overflow-x: hidden !important;
-  padding: 64px 48px !important;
+  padding: 56px 48px 72px !important;
   box-sizing: border-box !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: flex-start !important;
-  font-family: var(--lyrify-font-family, var(--encore-body-font-stack, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, sans-serif)) !important;
+  font-family: var(--lyrify-font) !important;
   scroll-behavior: smooth !important;
+}
+
+#lyrify-full-view:fullscreen,
+#lyrify-full-view.is-browser-fullscreen {
+  top: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+#lyrify-full-view .lyrify-full-topbar {
+  position: sticky !important;
+  top: 0 !important;
+  width: 100% !important;
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  margin-bottom: 24px !important;
+  z-index: 2 !important;
+  pointer-events: none !important;
+}
+
+#lyrify-full-view .lyrify-full-source {
+  pointer-events: auto !important;
+  font-family: var(--lyrify-font) !important;
+  font-size: 1rem !important;
+  font-weight: 700 !important;
+  color: rgba(255, 255, 255, 0.85) !important;
+  padding: 4px 0 !important;
+}
+
+#lyrify-full-view .lyrify-full-source span {
+  font-weight: 500 !important;
+  opacity: 0.72 !important;
+  margin-inline-start: 4px !important;
+}
+
+#lyrify-full-view .lyrify-full-controls {
+  pointer-events: auto !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+#lyrify-full-view .lyrify-fullscreen-btn,
+#lyrify-full-view .lyrify-close-btn {
+  background: rgba(18, 18, 18, 0.72) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 50% !important;
+  font-size: 18px !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transition: background 0.2s, transform 0.2s !important;
+}
+
+#lyrify-full-view .lyrify-fullscreen-btn:hover,
+#lyrify-full-view .lyrify-close-btn:hover {
+  background: rgba(50, 50, 50, 0.95) !important;
+  transform: scale(1.08) !important;
 }
 
 #lyrify-full-view .lyrify-full-inner {
@@ -338,33 +432,8 @@
   align-items: flex-start !important;
 }
 
-#lyrify-full-view .lyrify-close-btn {
-  position: fixed !important;
-  top: 80px !important;
-  right: 36px !important;
-  background: rgba(30, 30, 30, 0.85) !important;
-  border: 1px solid rgba(255, 255, 255, 0.2) !important;
-  color: #ffffff !important;
-  width: 40px !important;
-  height: 40px !important;
-  border-radius: 50% !important;
-  font-size: 20px !important;
-  line-height: 1 !important;
-  cursor: pointer !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  transition: background 0.2s, transform 0.2s !important;
-  z-index: 100000 !important;
-}
-
-#lyrify-full-view .lyrify-close-btn:hover {
-  background: rgba(60, 60, 60, 0.95) !important;
-  transform: scale(1.08) !important;
-}
-
 #lyrify-full-view .lyrify-full-line {
-  font-family: var(--lyrify-font-family, var(--encore-body-font-stack, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, sans-serif)) !important;
+  font-family: var(--lyrify-font) !important;
   font-size: 2.25rem !important;
   font-weight: 700 !important;
   line-height: 1.32 !important;
@@ -375,7 +444,7 @@
   color: var(--lyrics-color-inactive) !important;
   opacity: 0.9 !important;
   transition: opacity 0.22s ease, color 0.22s ease !important;
-  cursor: pointer !important;
+  cursor: default !important;
 }
 
 #lyrify-full-view .lyrify-full-line.fal-active {
