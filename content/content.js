@@ -339,7 +339,7 @@
         if (headerHeading && (el === headerHeading || el.contains(headerHeading))) continue;
         if (el.querySelector(".fal-npv-header-row, h1, h2, h3, h4")) continue;
         if (el.getAttribute("aria-hidden") === "true") continue;
-        if (!isElementVisible(el, 16, 8)) continue;
+        if (!isLayoutVisible(el, 16, 8)) continue;
 
         const hasNestedBlockWithText = Array.from(el.querySelectorAll("div, p, button, li, h1, h2, h3, h4, h5, h6")).some((sub) => {
           if (sub.id === "fal-btn" || (sub.closest && sub.closest("#fal-btn"))) return false;
@@ -448,37 +448,83 @@
     el.appendChild(div);
   }
 
+  let isSweeping = false;
+  let sweepQueued = false;
+
   function sweep() {
-    if (!state.settings.enabled) return;
-    lyricEls().forEach(injectOne);
+    if (!state.settings.enabled || isSweeping) return;
+    isSweeping = true;
+    try {
+      lyricEls().forEach(injectOne);
+    } finally {
+      isSweeping = false;
+    }
+  }
+
+  function queueInstantSweep() {
+    if (!state.settings.enabled || !state.map.size || sweepQueued) return;
+    sweepQueued = true;
+    const run = () => {
+      sweepQueued = false;
+      sweep();
+    };
+    if (typeof queueMicrotask === "function") queueMicrotask(run);
+    else Promise.resolve().then(run);
+  }
+
+  function isLyrifyOnlyMutation(m) {
+    const rawTarget = m.target;
+    const target = rawTarget && rawTarget.nodeType === 3 ? rawTarget.parentElement : rawTarget;
+    if (target && target.closest && target.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-toast, [data-testid='playback-position'], [data-testid='playback-progressbar']")) {
+      return true;
+    }
+    if (target && target.classList && target.classList.contains("fal-translation")) return true;
+    const isLyrifyNode = (n) => n && n.nodeType === 1 && (
+      n.id === "fal-btn" || n.id === "fal-toast" || n.id === "lyrify-native-card" || n.id === "lyrify-full-view" ||
+      (n.classList && n.classList.contains("fal-translation"))
+    );
+    if (m.addedNodes && m.addedNodes.length) {
+      let allLyrify = true;
+      for (let i = 0; i < m.addedNodes.length; i++) {
+        if (!isLyrifyNode(m.addedNodes[i])) { allLyrify = false; break; }
+      }
+      if (allLyrify && (!m.removedNodes || !m.removedNodes.length)) return true;
+    }
+    return false;
   }
 
   /* Spotify گاهی خط‌ها را از نو می‌سازد (اسکرول مجازی/تمام‌صفحه)؛
-   * با کشِ در حافظه، بی‌درنگ بازنویسی می‌کنیم (الگوی eager-restore). */
+   * با کشِ در حافظه، در همان فریمِ پیش از رندر (microtask) بازنویسی می‌کنیم تا انگلیسیِ بدون ترجمه چشمک نزند. */
   const restoreObserver = new MutationObserver((mutations) => {
-    // نادیده‌گرفتن تغییرات داخل المان‌های خود افزونه یا نوار زمان پخش تا از لوپ و کندی فایرفاکس جلوگیری شود
+    if (isSweeping) return;
     let hasRelevant = false;
     for (let i = 0; i < mutations.length; i++) {
-      const target = mutations[i].target;
-      if (!target || !target.closest) continue;
-      if (target.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-toast, [data-testid='playback-position'], [data-testid='playback-progressbar']")) {
-        continue;
+      if (!isLyrifyOnlyMutation(mutations[i])) {
+        hasRelevant = true;
+        break;
       }
-      hasRelevant = true;
-      break;
     }
     if (!hasRelevant) return;
+
+    if (state.settings.enabled && state.map.size > 0) {
+      queueInstantSweep();
+    }
+
     if (state.sweepTimer) return;
     state.sweepTimer = setTimeout(() => {
       state.sweepTimer = 0;
       sweep();
-      if (!state.map.size && !state.busy &&
-          state.status !== "done" && state.status !== "persian" &&
+      if (!state.busy &&
+          state.status !== "persian" &&
           state.status !== "off" && state.status !== "notfound" &&
-          Date.now() > state.errorUntil && gatherSourceEls().length) {
-        scheduleGather(700);
+          Date.now() > state.errorUntil) {
+        const els = gatherSourceEls();
+        const real = els.map(getOriginalText).filter(isTranslatable);
+        if (real.length >= 2 && (!state.map.size || real.some((t) => !state.map.has(t)))) {
+          scheduleGather(250);
+        }
       }
-    }, 250);
+    }, 280);
   });
 
   function clearInjected() {
@@ -487,6 +533,20 @@
   }
 
   /* ---------------- چرخهٔ ترک: تشخیص تغییر آهنگ ---------------- */
+
+  function isLayoutVisible(el, minW, minH) {
+    if (!el || !el.isConnected) return false;
+    try {
+      const cs = window.getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") {
+        return false;
+      }
+      const r = el.getBoundingClientRect();
+      return r.width >= (minW || 1) && r.height >= (minH || 1);
+    } catch (e) {
+      return false;
+    }
+  }
 
   function isElementVisible(el, minW, minH) {
     if (!el || !el.isConnected) return false;
@@ -702,7 +762,36 @@
     }, 250);
   }
 
-  function updateActiveLines(activeIdx) {
+  function smoothScrollTo(container, targetTop, durationMs) {
+    if (!container) return;
+    const maxTop = Math.max(0, (container.scrollHeight || 0) - (container.clientHeight || 0));
+    const goal = Math.max(0, Math.min(maxTop, targetTop));
+    if (container._falScrollRaf) {
+      cancelAnimationFrame(container._falScrollRaf);
+      container._falScrollRaf = 0;
+    }
+    const start = container.scrollTop || 0;
+    const diff = goal - start;
+    if (Math.abs(diff) < 2 || !durationMs || typeof requestAnimationFrame !== "function") {
+      container.scrollTop = goal;
+      return;
+    }
+    const t0 = performance.now();
+    function step(now) {
+      const elapsed = now - t0;
+      const p = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - p, 3);
+      container.scrollTop = start + diff * eased;
+      if (p < 1) {
+        container._falScrollRaf = requestAnimationFrame(step);
+      } else {
+        container._falScrollRaf = 0;
+      }
+    }
+    container._falScrollRaf = requestAnimationFrame(step);
+  }
+
+  function updateActiveLines(activeIdx, instant) {
     const card = document.getElementById("lyrify-native-card");
     const linesContainer = card ? card.querySelector(".lyrify-lines-container") : null;
     const cardLines = card ? card.querySelectorAll(".lyrify-line-item") : [];
@@ -711,15 +800,10 @@
       if (idx === activeIdx) {
         el.classList.add("fal-active");
         if (linesContainer) {
-          const viewH = linesContainer.clientHeight || 240;
-          const elBottom = el.offsetTop + el.offsetHeight;
-          const curTop = linesContainer.scrollTop;
-          // فقط زمانی اسکرول کن که خط فعال به لبهٔ پایین یا بالای کادر نزدیک شود و همیشه از ابتدای یک خط کامل نمایش بده
-          if (elBottom > curTop + viewH - 28 || el.offsetTop < curTop) {
-            const prevEl = cardLines[Math.max(0, idx - 1)];
-            const targetTop = idx <= 1 ? 0 : (prevEl ? prevEl.offsetTop : el.offsetTop);
-            linesContainer.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
-          }
+          const prevEl = idx > 0 ? cardLines[idx - 1] : null;
+          const targetTop = idx <= 1 ? 0 : (prevEl ? prevEl.offsetTop : el.offsetTop);
+          if (instant) linesContainer.scrollTop = targetTop;
+          else smoothScrollTo(linesContainer, targetTop, 380);
         }
       } else if (activeIdx >= 0 && idx < activeIdx) {
         el.classList.add("fal-passed");
@@ -734,8 +818,9 @@
       el.classList.remove("fal-active", "fal-passed", "fal-inactive");
       if (idx === activeIdx) {
         el.classList.add("fal-active");
-        const targetTop = Math.max(0, el.offsetTop - (full.clientHeight * 0.35));
-        full.scrollTo({ top: targetTop, behavior: "smooth" });
+        const targetTop = Math.max(0, el.offsetTop + (el.offsetHeight * 0.5) - Math.round(full.clientHeight * 0.33));
+        if (instant) full.scrollTop = targetTop;
+        else smoothScrollTo(full, targetTop, 450);
       } else if (activeIdx >= 0 && idx < activeIdx) {
         el.classList.add("fal-passed");
       } else {
@@ -1303,6 +1388,7 @@
 
     startSync(items);
     sweep();
+    updateActiveLines(state.lastActiveIdx, true);
     placeToggleButton();
   }
 
@@ -1431,7 +1517,7 @@
     });
 
     sweep();
-    updateActiveLines(state.lastActiveIdx);
+    updateActiveLines(state.lastActiveIdx, true);
     placeToggleButton();
     if (enterBrowserFullscreen) toggleFullElement(full);
   }
@@ -1568,11 +1654,25 @@
     state.forceOnce = false;
     if (!forced && looksPersian(real.join(" "))) { setStatus("persian"); return; }
 
+    const linesToSend = [];
+    const seenLine = new Set();
+    for (const t of real) {
+      if (!seenLine.has(t) && !state.map.has(t)) {
+        seenLine.add(t);
+        linesToSend.push(t);
+      }
+    }
+    if (state.map.size && !linesToSend.length) {
+      setStatus("done", true);
+      sweep();
+      return;
+    }
+
     const song = {
       trackId: state.trackId,
       title: state.title,
       artist: state.artist,
-      lyricsHash: hashStr(texts.join("\n"))
+      lyricsHash: hashStr(linesToSend.join("\n"))
     };
     const reqKey = (song.trackId || song.title) + ":" + song.lyricsHash;
     if (reqKey === state.lastReqKey && state.map.size) {
@@ -1583,7 +1683,7 @@
     state.lastReqKey = reqKey;
 
     state.busy = true;
-    setStatus("busy", real.length);
+    setStatus("busy", linesToSend.length);
     state.inflightSong = song;
     let wdTimer = 0;
     try {
@@ -1591,7 +1691,7 @@
         wdTimer = setTimeout(() => rej(new Error("watchdog")), 24000);
       });
       const r = await Promise.race([
-        sendMessage({ type: "translate", song, lines: real }),
+        sendMessage({ type: "translate", song, lines: linesToSend }),
         watchdog
       ]);
       if (myGen !== state.songGen) return;
@@ -1612,7 +1712,7 @@
         showToast(state.errorText);
         return;
       }
-      r.lines.forEach((fa, i) => { if (i < real.length) state.map.set(real[i], fa); });
+      r.lines.forEach((fa, i) => { if (i < linesToSend.length) state.map.set(linesToSend[i], fa); });
       setStatus("done", r.fromCache);
       sweep();
     } catch (e) {
@@ -1873,7 +1973,7 @@
     ensureButton();
     setStatus(state.settings.enabled ? "idle" : "off");
     setInterval(pollNowPlaying, 900);
-    restoreObserver.observe(document.body, { childList: true, subtree: true });
+    restoreObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
     pollNowPlaying();
     if (!state.nowSig) scheduleGather(1500);
 

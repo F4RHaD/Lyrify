@@ -234,9 +234,9 @@
 
 /* ---------------- کارت بومی لایریک در سایدبار راست (مشابه اسپاتیفای) ---------------- */
 #lyrify-native-card {
-  --lyrics-color-active: rgba(255, 255, 255, 1);
-  --lyrics-color-inactive: rgba(215, 215, 215, 0.72);
-  --lyrics-color-passed: rgba(255, 255, 255, 0.92);
+  --lyrics-color-active: #ffffff;
+  --lyrics-color-inactive: rgba(255, 255, 255, 0.84);
+  --lyrics-color-passed: rgba(255, 255, 255, 0.42);
   --lyrics-color-background: #242424;
   --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, var(--encore-body-font-stack, SpotifyMixUITitle, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)));
   background: var(--lyrics-color-background) !important;
@@ -340,7 +340,6 @@
   overflow-y: hidden !important;
   position: relative !important;
   transition: max-height 0.3s ease;
-  scroll-behavior: smooth;
   width: 100% !important;
   box-sizing: border-box !important;
   scrollbar-width: none !important;
@@ -420,13 +419,13 @@
 }
 
 .lyrify-line-item.fal-passed {
-  color: var(--lyrics-color-passed) !important;
-  opacity: 0.92 !important;
+  color: var(--lyrics-color-active) !important;
+  opacity: 0.42 !important;
 }
 
 .lyrify-line-item.fal-inactive {
   color: var(--lyrics-color-inactive) !important;
-  opacity: 0.9 !important;
+  opacity: 0.86 !important;
 }
 
 .lyrify-line-item .fal-translation {
@@ -439,7 +438,7 @@
   unicode-bidi: isolate !important;
   text-align: left !important;
   color: inherit !important;
-  opacity: 0.85 !important;
+  opacity: 0.88 !important;
 }
 
 .lyrify-line-item .fal-translation.fal-rtl-line {
@@ -447,15 +446,19 @@
 }
 
 .lyrify-line-item.fal-active .fal-translation {
-  opacity: 0.95 !important;
+  opacity: 0.96 !important;
   color: var(--lyrics-color-active) !important;
+}
+
+.lyrify-line-item.fal-passed .fal-translation {
+  opacity: 0.92 !important;
 }
 
 /* ---------------- نمای بزرگ / تمام‌صفحه لایریک ---------------- */
 #lyrify-full-view {
-  --lyrics-color-active: rgba(255, 255, 255, 1);
-  --lyrics-color-inactive: rgba(215, 215, 215, 0.72);
-  --lyrics-color-passed: rgba(255, 255, 255, 0.85);
+  --lyrics-color-active: #ffffff;
+  --lyrics-color-inactive: rgba(255, 255, 255, 0.84);
+  --lyrics-color-passed: rgba(255, 255, 255, 0.42);
   --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, var(--encore-body-font-stack, SpotifyMixUITitle, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, sans-serif)));
   position: fixed !important;
   top: var(--lyrify-full-top, 0px) !important;
@@ -467,13 +470,12 @@
   background: #121212;
   overflow-y: auto !important;
   overflow-x: hidden !important;
-  padding: 56px 48px 72px !important;
+  padding: 24px 48px 46vh !important;
   box-sizing: border-box !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: flex-start !important;
   font-family: var(--lyrify-font) !important;
-  scroll-behavior: smooth !important;
 }
 
 #lyrify-full-view:fullscreen,
@@ -493,7 +495,7 @@
   display: flex !important;
   justify-content: space-between !important;
   align-items: center !important;
-  margin-bottom: 24px !important;
+  margin-bottom: 16px !important;
   z-index: 2 !important;
   pointer-events: none !important;
 }
@@ -573,12 +575,16 @@
 }
 
 #lyrify-full-view .lyrify-full-line.fal-passed {
-  opacity: 0.88 !important;
-  color: var(--lyrics-color-passed) !important;
+  opacity: 0.42 !important;
+  color: var(--lyrics-color-active) !important;
+}
+
+#lyrify-full-view .lyrify-full-line.fal-passed .fal-translation {
+  opacity: 0.92 !important;
 }
 
 #lyrify-full-view .lyrify-full-line.fal-inactive {
-  opacity: 0.85 !important;
+  opacity: 0.86 !important;
   color: var(--lyrics-color-inactive) !important;
 }
 
