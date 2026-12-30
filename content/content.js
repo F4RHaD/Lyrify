@@ -255,6 +255,8 @@
     busy: false,
     status: "idle",        // idle | busy | searching | notfound | done | persian | error | off
     errorText: "",
+    errorCode: "",
+    errorSeverity: "red",
     errorUntil: 0,
     noLyricsTicks: 0,
     forceOnce: false,      // ترجمهٔ اجباری: پرچم «ترجمهٔ مجدد» از پاپ‌آپ (عبور از تشخیص فارسی)
@@ -657,6 +659,14 @@
       }
     }
     if (!hasRelevant) return;
+
+    const btnNow = document.getElementById("fal-btn") || toggleBtnEl;
+    if (
+      (wasDockedInSpotifyToolbar || (btnNow && btnNow.classList.contains("fal-idle-hidden"))) &&
+      (!btnNow || !btnNow.isConnected || btnNow.parentElement === document.documentElement || btnNow.parentElement === document.body)
+    ) {
+      scheduleWakePlace();
+    }
 
     if (state.settings.enabled && state.map.size > 0) {
       queueInstantSweep();
@@ -1732,6 +1742,8 @@
     state.lastReqKey = "";
     state.status = "idle";
     state.errorText = "";
+    state.errorCode = "";
+    state.errorSeverity = "red";
     state.errorUntil = 0;
     state.noLyricsTicks = 0;
     state.forceOnce = false;
@@ -1792,6 +1804,7 @@
             if (myGen !== state.songGen) return;
             if (extRes && !extRes.ok && extRes.error) {
               state.errorText = extRes.error;
+              state.errorCode = extRes.code || "";
               state.errorUntil = Date.now() + 30000;
               setStatus("error");
               showToast(extRes.error);
@@ -1887,12 +1900,14 @@
           return;
         }
         state.errorText = (r && r.error) || "خطای ناشناخته";
+        state.errorCode = (r && r.code) || "";
         state.errorUntil = Date.now() + 60000;
         setStatus("error");
         showToast(state.errorText);
         return;
       }
       r.lines.forEach((fa, i) => { if (i < linesToSend.length) state.map.set(linesToSend[i], fa); });
+      state.errorCode = "";
       setStatus("done", r.fromCache);
       sweep();
     } catch (e) {
@@ -1902,7 +1917,9 @@
         scheduleGather(300);
         return;
       }
-      state.errorText = (String((e && e.message) || e) === "watchdog")
+      const isWd = String((e && e.message) || e) === "watchdog";
+      state.errorCode = isWd ? "watchdog" : "";
+      state.errorText = isWd
         ? "پاسخی از موتور ترجمه دریافت نشد — احتمالاً سرور پرووایدر از این شبکه در دسترس نیست (فیلتر/تحریم؟). با VPN یا پرووایدر/مدل دیگر امتحان کن؛ برای تلاش مجدد کلیک کن"
         : String((e && e.message) || e);
       state.errorUntil = Date.now() + 60000;
@@ -1936,6 +1953,8 @@
   let popoverModelsLoading = false;
   let popoverSizeSaveTimer = 0;
   let overlayResizeBound = false;
+  let wasDockedInSpotifyToolbar = false;
+  let toolbarWakeTimer = 0;
 
   function getOverlayRoot() {
     return document.fullscreenElement
@@ -1956,8 +1975,8 @@
   function createTranslateIcon() {
     const svg = svgEl("svg", {
       viewBox: "0 0 24 24",
-      width: 17,
-      height: 17,
+      width: 15,
+      height: 15,
       fill: "none",
       stroke: "currentColor",
       "stroke-width": 1.9,
@@ -1973,6 +1992,78 @@
     svg.appendChild(svgEl("path", { d: "m22 22-5-10-5 10" }));
     svg.appendChild(svgEl("path", { d: "M14 18h6" }));
     return svg;
+  }
+
+  function createLoaderIcon() {
+    const svg = svgEl("svg", {
+      viewBox: "0 0 24 24",
+      width: 18,
+      height: 18,
+      fill: "none",
+      class: "fal-loader-svg",
+      "aria-hidden": "true"
+    });
+    svg.appendChild(svgEl("circle", {
+      cx: 12,
+      cy: 12,
+      r: 8.5,
+      stroke: "currentColor",
+      "stroke-width": 2,
+      class: "fal-loader-ring"
+    }));
+    svg.appendChild(svgEl("path", {
+      d: "M12 3.5a8.5 8.5 0 0 1 8.5 8.5",
+      stroke: "currentColor",
+      "stroke-width": 2.3,
+      "stroke-linecap": "round",
+      class: "fal-loader-arc"
+    }));
+    svg.appendChild(svgEl("circle", {
+      cx: 12,
+      cy: 12,
+      r: 2.1,
+      fill: "currentColor",
+      class: "fal-loader-core"
+    }));
+    return svg;
+  }
+
+  function createAlertIcon() {
+    const svg = svgEl("svg", {
+      viewBox: "0 0 24 24",
+      width: 16,
+      height: 16,
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 2.1,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      class: "fal-alert-svg",
+      "aria-hidden": "true"
+    });
+    svg.appendChild(svgEl("path", {
+      d: "M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"
+    }));
+    svg.appendChild(svgEl("line", { x1: 12, y1: 9.2, x2: 12, y2: 13.6 }));
+    svg.appendChild(svgEl("circle", { cx: 12, cy: 16.9, r: 0.9, fill: "currentColor", stroke: "none" }));
+    return svg;
+  }
+
+  function classifyErrorSeverity(kind, code, text) {
+    if (kind === "notfound") return "yellow";
+    const c = String(code || "").toLowerCase();
+    const t = String(text || "").toLowerCase();
+    if (c === "no-key" || c === "disabled" || c === "no-lyrics" || /کلید\s*api\s*تنظیم\s*نشده/.test(t)) {
+      return "yellow";
+    }
+    if (
+      /^(?:http-429|http-500|http-502|http-503|http-504|request-timeout|deadline-exceeded|watchdog|network)$/.test(c) ||
+      /\b(?:429|500|502|503|504|timeout|rate|quota)\b/.test(t) ||
+      /(?:سهمیه|شلوغ|مهلت|پاسخی از موتور|اتصال به سرور|چند لحظه|فیلتر|تحریم)/.test(t)
+    ) {
+      return "orange";
+    }
+    return "red";
   }
 
   function createGearIcon() {
@@ -2030,11 +2121,32 @@
 
   function ensureBtnIcon(b) {
     if (!b) return;
-    if (b.childNodes.length === 1 && b.firstChild.nodeType === 1 && b.firstChild.classList && b.firstChild.classList.contains("fal-ico")) {
+    if (
+      b.querySelector(".fal-layer-ico svg.fal-ico") &&
+      b.querySelector(".fal-layer-loader svg.fal-loader-svg") &&
+      b.querySelector(".fal-layer-alert svg.fal-alert-svg")
+    ) {
       return;
     }
     while (b.firstChild) b.removeChild(b.firstChild);
-    b.appendChild(createTranslateIcon());
+    const icoLayer = document.createElement("span");
+    icoLayer.className = "fal-layer fal-layer-ico";
+    icoLayer.setAttribute("aria-hidden", "true");
+    icoLayer.appendChild(createTranslateIcon());
+
+    const loaderLayer = document.createElement("span");
+    loaderLayer.className = "fal-layer fal-layer-loader";
+    loaderLayer.setAttribute("aria-hidden", "true");
+    loaderLayer.appendChild(createLoaderIcon());
+
+    const alertLayer = document.createElement("span");
+    alertLayer.className = "fal-layer fal-layer-alert";
+    alertLayer.setAttribute("aria-hidden", "true");
+    alertLayer.appendChild(createAlertIcon());
+
+    b.appendChild(icoLayer);
+    b.appendChild(loaderLayer);
+    b.appendChild(alertLayer);
   }
 
   function updateFloatOffsets() {
@@ -2063,13 +2175,23 @@
 
   function getGlobalNavBottom() {
     const topNav = document.querySelector("[data-testid='global-nav-bar'], .Root__globalNav");
-    if (topNav) {
+    if (topNav && isElementVisible(topNav, 80, 12)) {
       const nr = topNav.getBoundingClientRect();
       if (nr.height > 10 && nr.bottom > 0 && nr.bottom < 140) {
         return nr.bottom;
       }
     }
     return 0;
+  }
+
+  function isSpotifyBottomChromeVisible() {
+    const bar = queryFirst([
+      "aside[aria-label='Now playing bar']",
+      "footer[data-testid='now-playing-bar']",
+      "[data-testid='now-playing-bar']",
+      ".Root__now-playing-bar"
+    ]);
+    return !!(bar && isElementVisible(bar, 100, 24));
   }
 
   function getButtonLabelText(el) {
@@ -2107,6 +2229,7 @@
   }
 
   function getEffectiveAncestorOpacity(el) {
+    if (!el || !el.isConnected) return 0;
     let op = 1;
     let node = el;
     for (let i = 0; i < 12 && node && node !== document.documentElement; i++) {
@@ -2121,10 +2244,23 @@
     return op;
   }
 
+  function isElAttachedInTopArea(el, vw, vh) {
+    if (!el || !el.isConnected) return false;
+    try {
+      const r = el.getBoundingClientRect();
+      // در حالت پنهان‌شدن خودکار نوار بالا (visibility:hidden / opacity:0 / اسلاید به بالا)، ابعاد واقعی یا کانتینر حفظ می‌شود
+      if (r.width >= 12 && r.height >= 12) {
+        return r.top >= -140 && r.top <= vh * 0.42 && r.left >= vw * 0.38;
+      }
+      return false;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function findSpotifyTopRightToolbar() {
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
-    const navBottom = getGlobalNavBottom();
     const selectors = [
       "[data-testid='lyrics-button']",
       "[data-testid='control-button-npv']",
@@ -2156,23 +2292,17 @@
         if (el.id === "fal-btn") return;
         if (isWindowControlBtn(el) && !isLyricsMicBtn(el)) return;
         if (el.closest("#lyrify-full-view, #lyrify-native-card, #fal-popover, #fal-error-chip, [data-testid='global-nav-bar'], .Root__globalNav, [data-testid='now-playing-bar'], footer[data-testid='now-playing-bar'], aside[aria-label='Now playing bar'], .Root__now-playing-bar, [data-testid='NPV_Panel_OpenDiv'], aside[aria-label='Now playing view'], [data-testid='right-sidebar'], .Root__right-sidebar")) return;
-        // استفاده از isLayoutVisible تا وقتی ماوس ثابت است و اسپاتیفای نوار را با opacity:0 محو می‌کند، دکمه همچنان در همان محفظه بماند
-        if (!isLayoutVisible(el, 16, 16)) return;
+        if (!isElAttachedInTopArea(el, vw, vh)) return;
         const r = el.getBoundingClientRect();
-        if (r.top < Math.max(0, navBottom - 4) || r.top > vh * 0.38) return;
-        if (r.left < vw * 0.42) return;
         if (r.height > 64) return;
         primaryBtns.push(el);
       });
     }
     if (!primaryBtns.length) return null;
 
-    // اولویت: دکمهٔ میکروفون/Lyrics در نوار بالای سمت راست؛ اگر نبود، هرکدام از دکمه‌های artwork/canvas/karaoke
     const lyricsBtn = primaryBtns.find(isLyricsMicBtn) || null;
     const seedBtns = lyricsBtn ? [lyricsBtn] : primaryBtns;
 
-    // بالا رفتن تا تنگ‌ترین محفظهٔ افقی مشترکِ دکمه‌های [show artwork, show canvas, karaoke, lyrics]
-    // تا دقیقاً داخل همان محفظهٔ محوشونده (نه والدِ بیرونیِ تمام صفحه) بنشیند
     let best = null;
     for (const seed of seedBtns) {
       let node = seed.parentElement;
@@ -2181,17 +2311,16 @@
         let cs;
         try { cs = window.getComputedStyle(node); } catch (e) { break; }
         const nr = node.getBoundingClientRect();
-        if (nr.height > 72 || nr.width > vw * 0.65 || nr.top < Math.max(0, navBottom - 8)) break;
+        if (nr.height > 72 || nr.width > vw * 0.65) break;
         const isRowFlex = cs.display && cs.display.includes("flex") && (!cs.flexDirection || cs.flexDirection.startsWith("row"));
         if (isRowFlex) {
           const allBtns = Array.from(node.querySelectorAll("button, a[role='button']")).filter(
-            (ch) => ch.id !== "fal-btn" && isLayoutVisible(ch, 12, 12)
+            (ch) => ch.id !== "fal-btn"
           );
           const groupBtns = allBtns.filter(isPrimaryLyricsGroupBtn);
-          const hasWinBtns = allBtns.some(isWindowControlBtn);
+          const hasWinBtns = allBtns.some((ch) => isWindowControlBtn(ch) && !isLyricsMicBtn(ch));
           if (groupBtns.length >= 2) {
             const candidate = { container: node, groupBtns, hasWinBtns, depth, hasLyrics: !!(lyricsBtn && node.contains(lyricsBtn)) };
-            // محفظهٔ تنگ‌تر بدون دکمه‌های کنترلیِ بیرونی (... / Fullscreen / Expand) برنده است
             if (
               !best ||
               (candidate.hasLyrics && !best.hasLyrics) ||
@@ -2217,7 +2346,6 @@
       return { container: best.container, afterEl };
     }
 
-    // پشتیبان: دقیقاً کنار و بعد از دکمهٔ میکروفون/Lyrics یا راست‌ترین دکمهٔ گروه
     const fallbackBtn = lyricsBtn || primaryBtns.slice().sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
     if (fallbackBtn && fallbackBtn.parentElement) {
       return { container: fallbackBtn.parentElement, afterEl: fallbackBtn };
@@ -2259,6 +2387,17 @@
       }
     }
     return best;
+  }
+
+  function hasSidebarLyricsHeadingVisible() {
+    const card = document.getElementById("lyrify-native-card");
+    if (card && card.isConnected && isCardVisiblyRendered(card)) return true;
+    const rs = findRightSidebar();
+    const npvScope = rs || document;
+    const npvSections = Array.from(npvScope.querySelectorAll("[data-testid='lyrics-npv-section']")).filter(
+      (s) => !s.closest("#lyrify-native-card, #lyrify-full-view") && isElementVisible(s, 80, 40)
+    );
+    return npvSections.some((sec) => !!findNativeLyricsHeading(sec));
   }
 
   function parseRgbTuple(str) {
@@ -2331,6 +2470,8 @@
 
     const full = document.getElementById("lyrify-full-view");
     if (full && full.isConnected) {
+      wasDockedInSpotifyToolbar = false;
+      b.classList.remove("fal-idle-hidden");
       const controls = full.querySelector(".lyrify-full-controls");
       if (controls) {
         if (b.parentElement !== controls) {
@@ -2348,11 +2489,33 @@
     const onMainLyrics = !!(window.location && window.location.pathname && window.location.pathname.startsWith("/lyrics"));
     const isDomFs = !!(document.fullscreenElement || document.mozFullScreenElement || document.webkitFullscreenElement);
     const hasFsLyricOverlay = !!document.querySelector("[data-testid='fullscreen-lyric']");
+    const inFullscreenLikeView = onMainLyrics || isDomFs || hasFsLyricOverlay;
+
+    // اگر دکمه همین الان داخل محفظهٔ کنترل‌های اسپاتیفای نشسته و آن محفظه هنوز به DOM وصل است،
+    // حتی اگر اسپاتیفای با ناپدیدکردن نوارهای بالا/پایین آن را مخفی یا منتقل کرده باشد، دکمه را هرگز بیرون نکش!
+    if (
+      activeBtnMode === "fal-mode-full-bar" &&
+      b.isConnected &&
+      b.parentElement &&
+      b.parentElement !== document.documentElement &&
+      b.parentElement !== document.body &&
+      !b.closest("#lyrify-full-view") &&
+      (inFullscreenLikeView || !hasSidebarLyricsHeadingVisible())
+    ) {
+      const stillHasToolbarBtn = Array.from(b.parentElement.querySelectorAll("button, a[role='button']")).some(
+        (ch) => ch !== b && (isPrimaryLyricsGroupBtn(ch) || isLyricsMicBtn(ch))
+      );
+      if (stillHasToolbarBtn) {
+        wasDockedInSpotifyToolbar = true;
+        b.classList.remove("fal-idle-hidden");
+        repositionOverlays();
+        return;
+      }
+    }
+
     const topRightToolbar = findSpotifyTopRightToolbar();
 
-    // در هر حالت بزرگ / تمام‌صفحه / Cinema (حتی اگر URL برابر /lyrics نباشد)،
-    // دکمه را دقیقاً داخل محفظهٔ [show artwork, show canvas, karaoke, lyrics] و بعد از آیکن میکروفون بگذار
-    if (topRightToolbar && topRightToolbar.container && (onMainLyrics || isDomFs || hasFsLyricOverlay || topRightToolbar.container)) {
+    if (topRightToolbar && topRightToolbar.container) {
       const { container, afterEl } = topRightToolbar;
       if (afterEl && afterEl.parentElement === container) {
         if (b.parentElement !== container || afterEl.nextElementSibling !== b) {
@@ -2361,12 +2524,16 @@
       } else if (b.parentElement !== container) {
         container.appendChild(b);
       }
+      wasDockedInSpotifyToolbar = true;
+      b.classList.remove("fal-idle-hidden");
       applyBtnModeClass(b, "fal-mode-full-bar");
       repositionOverlays();
       return;
     }
 
-    if (!onMainLyrics && !isDomFs && !hasFsLyricOverlay) {
+    if (!inFullscreenLikeView && hasSidebarLyricsHeadingVisible()) {
+      wasDockedInSpotifyToolbar = false;
+      b.classList.remove("fal-idle-hidden");
       const card = document.getElementById("lyrify-native-card");
       if (card && card.isConnected && isCardVisiblyRendered(card)) {
         const titleWrap = card.querySelector(".lyrify-card-title-wrap");
@@ -2416,16 +2583,27 @@
       }
     }
 
-    if (onMainLyrics || isDomFs || hasFsLyricOverlay) {
-      const rootTarget = getOverlayRoot();
-      if (b.parentElement !== rootTarget) rootTarget.appendChild(b);
+    // اگر در نمای تمام‌صفحه/بزرگ بودیم و اسپاتیفای موقع بی‌حرکت‌شدن ماوس نوارهای بالا و پایین (و محفظهٔ دکمه‌ها) را موقتاً حذف/مخفی کرد،
+    // به‌هیچ‌وجه دوباره به جای قدیمیِ گوشهٔ صفحه برنگرد؛ با نوارها محو بمان تا با حرکت ماوس دوباره سر جایش ظاهر شوی!
+    const rootTarget = getOverlayRoot();
+    if (b.parentElement !== rootTarget) rootTarget.appendChild(b);
+
+    const idleHiddenInFs = !isSpotifyBottomChromeVisible() && (inFullscreenLikeView || wasDockedInSpotifyToolbar);
+    if (idleHiddenInFs) {
+      b.classList.add("fal-idle-hidden");
+      applyBtnModeClass(b, inFullscreenLikeView ? "fal-mode-float-tr" : "fal-mode-float-bl");
+      repositionOverlays();
+      return;
+    }
+
+    wasDockedInSpotifyToolbar = false;
+    b.classList.remove("fal-idle-hidden");
+    if (inFullscreenLikeView) {
       applyBtnModeClass(b, "fal-mode-float-tr");
       repositionOverlays();
       return;
     }
 
-    const rootTarget = getOverlayRoot();
-    if (b.parentElement !== rootTarget) rootTarget.appendChild(b);
     applyBtnModeClass(b, "fal-mode-float-bl");
     repositionOverlays();
   }
@@ -2489,10 +2667,14 @@
     if (errorChipEl && errorChipEl.style.display !== "none") {
       if (errorChipEl.parentElement !== root) root.appendChild(errorChipEl);
       positionElementNearBtn(errorChipEl, b, 268);
-      if (activeBtnMode === "fal-mode-full-bar" && !popoverOpen) {
-        const effOp = getEffectiveAncestorOpacity(b);
-        errorChipEl.style.opacity = effOp < 0.08 ? "0" : "";
-        errorChipEl.style.pointerEvents = effOp < 0.08 ? "none" : "";
+      const br = b.getBoundingClientRect();
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const offscreenBtn = br.width < 2 || br.height < 2 || br.bottom <= 2 || br.top >= vh || br.right <= 2 || br.left >= vw;
+      const isHiddenBtn = b.classList.contains("fal-idle-hidden") || getEffectiveAncestorOpacity(b) < 0.08 || offscreenBtn;
+      if (!popoverOpen && isHiddenBtn && (activeBtnMode === "fal-mode-full-bar" || b.classList.contains("fal-idle-hidden") || offscreenBtn)) {
+        errorChipEl.style.opacity = "0";
+        errorChipEl.style.pointerEvents = "none";
       } else {
         errorChipEl.style.opacity = "";
         errorChipEl.style.pointerEvents = "";
@@ -2500,11 +2682,24 @@
     }
   }
 
+  function scheduleWakePlace() {
+    if (toolbarWakeTimer) return;
+    toolbarWakeTimer = setTimeout(() => {
+      toolbarWakeTimer = 0;
+      ensureButton();
+    }, 100);
+  }
+
   function bindOverlayListeners() {
     if (overlayResizeBound) return;
     overlayResizeBound = true;
-    window.addEventListener("resize", () => repositionOverlays(), { passive: true });
+    window.addEventListener("resize", () => { placeToggleButton(); repositionOverlays(); }, { passive: true });
     window.addEventListener("scroll", () => repositionOverlays(), { passive: true, capture: true });
+    window.addEventListener("pointermove", () => {
+      if (wasDockedInSpotifyToolbar || (toggleBtnEl && toggleBtnEl.classList.contains("fal-idle-hidden"))) {
+        scheduleWakePlace();
+      }
+    }, { passive: true });
     document.addEventListener("fullscreenchange", () => { placeToggleButton(); repositionOverlays(); });
     document.addEventListener("webkitfullscreenchange", () => { placeToggleButton(); repositionOverlays(); });
     document.addEventListener("mozfullscreenchange", () => { placeToggleButton(); repositionOverlays(); });
@@ -2563,6 +2758,7 @@
     const chip = ensureErrorChip();
     const msgSpan = chip.querySelector(".fal-err-msg");
     if (msgSpan) msgSpan.textContent = state.errorText;
+    chip.dataset.severity = state.errorSeverity || classifyErrorSeverity("error", state.errorCode, state.errorText);
     chip.style.display = "block";
     repositionOverlays();
   }
@@ -2570,6 +2766,8 @@
   function retryTranslationNow() {
     abortCurrentWork("canceled-by-user");
     state.errorText = "";
+    state.errorCode = "";
+    state.errorSeverity = "red";
     state.errorUntil = 0;
     state.lastReqKey = "";
     state.fallbackCheckedSig = "";
@@ -2661,6 +2859,7 @@
 
     if (state.status === "error" && state.errorText) {
       popoverRefs.errorBox.style.display = "block";
+      popoverRefs.errorBox.dataset.severity = state.errorSeverity || classifyErrorSeverity("error", state.errorCode, state.errorText);
       popoverRefs.errorMsg.textContent = state.errorText;
     } else {
       popoverRefs.errorBox.style.display = "none";
@@ -2973,10 +3172,20 @@
     if (!b) return;
     ensureBtnIcon(b);
     const isOnLight = b.classList.contains("fal-on-light");
-    b.className = "fal-" + kind + " " + activeBtnMode + (isOnLight ? " fal-on-light" : "");
+    const wasIdleHidden = b.classList.contains("fal-idle-hidden");
+    b.className = "fal-" + kind + " " + activeBtnMode + (isOnLight ? " fal-on-light" : "") + (wasIdleHidden ? " fal-idle-hidden" : "");
     const hasLines = !!gatherSourceEls().length;
     b.classList.toggle("fal-idlepage", !hasLines && kind !== "searching" && kind !== "error");
     b.setAttribute("aria-expanded", popoverOpen ? "true" : "false");
+
+    if (kind === "error" || kind === "notfound") {
+      const sev = classifyErrorSeverity(kind, state.errorCode, state.errorText);
+      state.errorSeverity = sev;
+      b.dataset.severity = sev;
+    } else {
+      if (kind !== "busy" && kind !== "searching") state.errorCode = "";
+      delete b.dataset.severity;
+    }
 
     let label = "ترجمهٔ لایریک";
     if (kind === "busy") {
@@ -3013,6 +3222,8 @@
     state.map = new Map();
     clearInjected();
     state.errorText = "";
+    state.errorCode = "";
+    state.errorSeverity = "red";
     state.errorUntil = 0;
     state.lastReqKey = "";
     state.fallbackCheckedSig = "";
