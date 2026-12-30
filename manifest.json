@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Lyrify",
-  "version": "1.1.27",
+  "version": "1.1.28",
   "description": "ترجمهٔ شاعرانهٔ متن آهنگ‌ها به فارسی، دقیقاً زیر خط اصلی، داخل پنل لایریک اسپاتیفای — با مدل‌های زبانی آنلاین و کش هوشمند",
   "author": "Lyrify",
   "permissions": [
@@ -12,22 +12,11 @@
     "https://*.scdn.co/*",
     "https://*.spotifycdn.com/*",
     "https://api.groq.com/*",
-    "https://openrouter.ai/*",
-    "https://api.cerebras.ai/*",
-    "https://api.together.xyz/*",
-    "https://api.deepseek.com/*",
-    "https://api.mistral.ai/*",
-    "https://api.cohere.ai/*",
     "https://generativelanguage.googleapis.com/*",
-    "https://api.openai.com/*",
-    "https://api.anthropic.com/*",
-    "https://api.x.ai/*",
     "https://lrclib.net/*",
     "https://music.163.com/*",
     "https://lyrics.kugou.com/*",
-    "https://api.lyrics.ovh/*",
-    "http://127.0.0.1/*",
-    "http://localhost/*"
+    "https://api.lyrics.ovh/*"
   ],
   "background": {
     "scripts": ["background.js"],

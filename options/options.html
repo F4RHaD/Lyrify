@@ -10,7 +10,7 @@
   <main class="wrap">
     <header>
       <h1>Lyrify</h1>
-      <p class="sub">تنظیمات موتور ترجمهٔ لایریک Spotify — همهٔ موارد این صفحه خودکار ذخیره می‌شوند.</p>
+      <p class="sub">تنظیمات موتور ترجمه و ظاهر لایریک Spotify — همهٔ موارد این صفحه خودکار ذخیره می‌شوند.</p>
     </header>
 
     <section class="card">
@@ -24,34 +24,118 @@
       <label class="field">
         <span>کلید API</span>
         <div class="row">
-          <input id="apiKey" type="password" placeholder="مثلاً gsk_..." autocomplete="off" spellcheck="false">
+          <input id="apiKey" type="password" placeholder="مثلاً AIza..." autocomplete="off" spellcheck="false">
           <button id="toggleKey" type="button" class="mini">نمایش</button>
         </div>
         <span class="hint" id="keyHint"></span>
       </label>
 
       <div class="field" id="modelField">
-        <label class="field-label" for="model">مدل ترجمه</label>
-        <div class="row">
-          <div class="combo-wrap" id="modelCombo">
-            <input id="model" type="text" dir="ltr" placeholder="جستجو یا انتخاب مدل..." autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false">
-            <button id="modelToggle" type="button" class="combo-chevron" title="فهرست مدل‌ها" aria-label="باز کردن فهرست مدل‌ها">▾</button>
-            <div id="modelDropdown" class="combo-list hidden" role="listbox"></div>
+        <span class="field-label">مدل ترجمه</span>
+        <div class="combo-wrap" id="modelCombo">
+          <button id="modelTrigger" type="button" class="combo-trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span class="combo-trigger-main">
+              <span id="modelTriggerId" class="combo-trigger-id" dir="ltr">gemini-flash-lite-latest</span>
+              <span id="modelTriggerBadge" class="rec-badge hidden">پیشنهادی</span>
+            </span>
+            <span class="combo-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div id="modelDropdown" class="combo-panel hidden" role="dialog" aria-label="انتخاب مدل ترجمه">
+            <div class="combo-search-wrap">
+              <input id="modelSearch" type="text" class="combo-search" dir="auto" placeholder="جستجو در مدل‌ها (مثلاً flash یا lite یا 3)..." autocomplete="off" spellcheck="false">
+            </div>
+            <div id="modelList" class="combo-list" role="listbox"></div>
           </div>
-          <button id="fetchModels" type="button" class="mini">بارگیری مدل‌ها</button>
         </div>
         <div class="model-meta" id="modelMeta"></div>
+        <span class="hint" id="modelStatusHint"></span>
       </div>
-
-      <label class="field hidden" id="baseUrlField">
-        <span>آدرس سرور (Base URL)</span>
-        <input id="baseUrl" type="text" dir="ltr" placeholder="http://127.0.0.1:8080/v1" autocomplete="off" spellcheck="false">
-        <span class="hint">مثلاً برای llama-server لوکال: http://127.0.0.1:8080/v1</span>
-      </label>
 
       <div class="test-box">
         <button id="testBtn" type="button">تست اتصال و ترجمه</button>
         <div id="testOut" class="hidden" dir="rtl"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>ظاهر ترجمه</h2>
+      <p class="sub">پیش‌فرض دقیقاً از فونت فارسی/عربی جدید اسپاتیفای (SpotifyMixUI-Arab) با اندازهٔ ۲ پوینت کوچک‌تر از خط اصلی استفاده می‌کند.</p>
+
+      <label class="field">
+        <span>فونت ترجمه</span>
+        <select id="translationFont">
+          <option value="spotify">هم‌فونت اسپاتیفای (پیش‌فرض — SpotifyMixUI-Arab)</option>
+          <option value="vazirmatn">وزیرمتن (Vazirmatn)</option>
+          <option value="noto">نوتو سنس عربی (Noto Sans Arabic)</option>
+          <option value="system">فونت سیستم (Segoe UI / Tahoma)</option>
+          <option value="custom">فونت دلخواه…</option>
+        </select>
+      </label>
+
+      <label class="field hidden" id="translationFontCustomField">
+        <span>نام فونت دلخواه</span>
+        <input id="translationFontCustom" type="text" dir="ltr" placeholder="مثلاً IRANSansX, Vazirmatn" autocomplete="off" spellcheck="false">
+      </label>
+
+      <div class="appearance-grid">
+        <label class="field">
+          <span>حالت اندازه</span>
+          <select id="translationSizeMode">
+            <option value="relative">نسبی به خط اصلی (پیشنهادی)</option>
+            <option value="fixed">اندازهٔ ثابت (پیکسل)</option>
+          </select>
+        </label>
+
+        <label class="field" id="sizeOffsetField">
+          <span>اختلاف با خط اصلی (پوینت)</span>
+          <div class="row compact-row">
+            <input id="translationSizeOffset" type="number" dir="ltr" min="-10" max="4" step="1" value="-2">
+            <span class="unit-tag">pt</span>
+          </div>
+        </label>
+
+        <label class="field hidden" id="sizeFixedField">
+          <span>اندازهٔ ثابت</span>
+          <div class="row compact-row">
+            <input id="translationSizeFixed" type="number" dir="ltr" min="10" max="36" step="1" value="16">
+            <span class="unit-tag">px</span>
+          </div>
+        </label>
+      </div>
+
+      <div class="appearance-grid">
+        <label class="field">
+          <span>رنگ ترجمه</span>
+          <select id="translationColorMode">
+            <option value="auto">خودکار (هماهنگ با رنگ خط اسپاتیفای)</option>
+            <option value="custom">رنگ دلخواه</option>
+          </select>
+        </label>
+
+        <label class="field hidden" id="customColorField">
+          <span>انتخاب رنگ</span>
+          <div class="row compact-row">
+            <input id="translationColor" type="color" value="#ffffff">
+            <span id="translationColorHex" class="unit-tag" dir="ltr">#FFFFFF</span>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>شفافیت (<strong id="opacityVal">85%</strong>)</span>
+          <input id="translationOpacity" type="range" min="40" max="100" step="1" value="85">
+        </label>
+      </div>
+
+      <div class="preview-card" aria-label="پیش‌نمایش ترجمه">
+        <div class="preview-label">پیش‌نمایش زنده</div>
+        <div class="preview-line is-active">
+          <div>Hello darkness, my old friend</div>
+          <div id="previewTrActive" class="preview-tr" dir="rtl">سلام تاریکی، دوست دیرین من</div>
+        </div>
+        <div class="preview-line is-inactive">
+          <div>I've come to talk with you again</div>
+          <div id="previewTrInactive" class="preview-tr" dir="rtl">آمده‌ام دوباره با تو سخن بگویم</div>
+        </div>
       </div>
     </section>
 
@@ -67,11 +151,6 @@
           <input type="radio" name="style" value="balanced">
           <strong>متعادل</strong>
           <small>میانه‌ای میان وفاداری به متن و روانی</small>
-        </label>
-        <label class="radio">
-          <input type="radio" name="style" value="literal">
-          <strong>تحت‌اللفظی</strong>
-          <small>نزدیک به کلمه‌به‌کلمه؛ مناسب یادگیری زبان</small>
         </label>
       </div>
 
@@ -123,7 +202,7 @@
       <div class="field">
         <label class="field-label" for="cacheMaxValue">حداکثر حجم کش</label>
         <div class="row cache-row">
-          <input id="cacheMaxValue" type="number" min="1" max="512000" step="1">
+          <input id="cacheMaxValue" type="number" dir="ltr" min="1" max="512000" step="1">
           <select id="cacheMaxUnit">
             <option value="KB">کیلوبایت (KB)</option>
             <option value="MB">مگابایت (MB)</option>

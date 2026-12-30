@@ -1,22 +1,29 @@
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;700&family=Vazirmatn:wght@300;400;500;700&display=swap');
 
 /* Lyrify — استایل تزریق داخل صفحهٔ open.spotify.com */
 
+:root {
+  --lyrify-tr-font: inherit;
+  --lyrify-tr-size: max(11px, calc(1em - 2pt));
+  --lyrify-tr-color: inherit;
+  --lyrify-tr-opacity: 0.85;
+}
+
 /* ترجمهٔ فارسی زیر خط اصلی.
- * داخل خودِ خطِ لایریک append می‌شود تا رنگِ حالت فعال/غیرفعال
- * (که Spotify روی خط می‌گذارد) به آن هم به ارث برسد. */
+ * داخل خودِ خطِ لایریک append می‌شود تا فونت و رنگِ حالت فعال/غیرفعال
+ * (که Spotify روی خط می‌گذارد) به‌صورت پیش‌فرض به آن هم به ارث برسد. */
 .fal-translation {
   display: block;
   direction: rtl;
   unicode-bidi: isolate;
   text-align: left;
-  font-family: "Vazirmatn", "Segoe UI", Tahoma, "Iranian Sans", sans-serif;
-  font-size: 0.78em;
-  font-weight: 400;
-  line-height: 1.55;
-  margin-top: 0.28em;
-  opacity: 0.75;
-  color: inherit;
+  font-family: var(--lyrify-tr-font, inherit);
+  font-size: var(--lyrify-tr-size, max(11px, calc(1em - 2pt)));
+  font-weight: 500;
+  line-height: 1.42;
+  margin-top: 0.22em;
+  opacity: var(--lyrify-tr-opacity, 0.85);
+  color: var(--lyrify-tr-color, inherit);
   user-select: text;
   -webkit-user-select: text;
   cursor: text;
@@ -83,7 +90,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+  font-family: SpotifyMixUI, SpotifyMixUI-Arab, "Segoe UI", Tahoma, sans-serif;
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
@@ -248,7 +255,7 @@
   z-index: 2147483100;
   direction: rtl;
   unicode-bidi: isolate;
-  font-family: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+  font-family: SpotifyMixUI, SpotifyMixUI-Arab, "Segoe UI", Tahoma, sans-serif;
   font-size: 12px;
   line-height: 1.7;
   color: #ffb3b8;
@@ -295,7 +302,7 @@
   --lyrics-color-inactive: rgba(255, 255, 255, 0.84);
   --lyrics-color-passed: rgba(255, 255, 255, 0.42);
   --lyrics-color-background: #242424;
-  --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, var(--encore-body-font-stack, SpotifyMixUITitle, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif)));
+  --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, var(--encore-body-font-stack, SpotifyMixUITitle, SpotifyMixUITitle-Arab, SpotifyMixUI, SpotifyMixUI-Arab, CircularSp, CircularSp-Arab, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif)));
   background: var(--lyrics-color-background) !important;
   border-radius: 8px !important;
   padding: 16px !important;
@@ -486,16 +493,16 @@
 }
 
 .lyrify-line-item .fal-translation {
-  font-family: "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif !important;
-  font-size: 0.85rem !important;
+  font-family: var(--lyrify-tr-font, inherit) !important;
+  font-size: var(--lyrify-tr-size, max(11px, calc(1em - 2pt))) !important;
   font-weight: 500 !important;
-  line-height: 1.48 !important;
+  line-height: 1.42 !important;
   margin-top: 5px !important;
   direction: rtl !important;
   unicode-bidi: isolate !important;
   text-align: left !important;
-  color: inherit !important;
-  opacity: 0.88 !important;
+  color: var(--lyrify-tr-color, inherit) !important;
+  opacity: var(--lyrify-tr-opacity, 0.85) !important;
 }
 
 .lyrify-line-item .fal-translation.fal-rtl-line {
@@ -503,12 +510,12 @@
 }
 
 .lyrify-line-item.fal-active .fal-translation {
-  opacity: 0.96 !important;
-  color: var(--lyrics-color-active) !important;
+  opacity: var(--lyrify-tr-opacity, 0.92) !important;
+  color: var(--lyrify-tr-color, var(--lyrics-color-active)) !important;
 }
 
 .lyrify-line-item.fal-passed .fal-translation {
-  opacity: 0.92 !important;
+  opacity: var(--lyrify-tr-opacity, 0.88) !important;
 }
 
 /* ---------------- نمای بزرگ / تمام‌صفحه لایریک ---------------- */
@@ -516,7 +523,7 @@
   --lyrics-color-active: #ffffff;
   --lyrics-color-inactive: rgba(255, 255, 255, 0.84);
   --lyrics-color-passed: rgba(255, 255, 255, 0.42);
-  --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, var(--encore-body-font-stack, SpotifyMixUITitle, SpotifyMixUI, CircularSp, "Spotify Circular", -apple-system, BlinkMacSystemFont, sans-serif)));
+  --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, var(--encore-body-font-stack, SpotifyMixUITitle, SpotifyMixUITitle-Arab, SpotifyMixUI, SpotifyMixUI-Arab, CircularSp, CircularSp-Arab, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif)));
   position: fixed !important;
   top: var(--lyrify-full-top, 0px) !important;
   left: 0 !important;
@@ -646,15 +653,16 @@
 }
 
 #lyrify-full-view .lyrify-full-line .fal-translation {
-  font-family: "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif !important;
-  font-size: 0.55em !important;
-  font-weight: 400 !important;
-  line-height: 1.5 !important;
+  font-family: var(--lyrify-tr-font, inherit) !important;
+  font-size: var(--lyrify-tr-size, max(11px, calc(1em - 2pt))) !important;
+  font-weight: 500 !important;
+  line-height: 1.42 !important;
   margin-top: 6px !important;
   direction: rtl !important;
   unicode-bidi: isolate !important;
   text-align: left !important;
-  color: inherit !important;
+  color: var(--lyrify-tr-color, inherit) !important;
+  opacity: var(--lyrify-tr-opacity, 0.85) !important;
 }
 
 #lyrify-full-view .lyrify-full-line .fal-translation.fal-rtl-line {

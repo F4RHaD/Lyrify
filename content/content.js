@@ -402,10 +402,58 @@
     } catch (e) { return Promise.reject(e); }
   }
 
+  const TR_FONT_STACKS = {
+    vazirmatn: '"Vazirmatn", "Segoe UI", Tahoma, sans-serif',
+    noto: '"Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif',
+    system: '"Segoe UI", Tahoma, Arial, sans-serif'
+  };
+
+  function applyTranslationAppearance(s) {
+    const cfg = s || state.settings || {};
+    const root = document.documentElement;
+    if (!root || !root.style) return;
+
+    const fontMode = cfg.translationFont || "spotify";
+    let fontVal = "inherit";
+    if (fontMode === "custom") {
+      const clean = String(cfg.translationFontCustom || "").trim().replace(/["';{}]/g, "");
+      if (clean) fontVal = `"${clean}", SpotifyMixUI, SpotifyMixUI-Arab, "Segoe UI", Tahoma, sans-serif`;
+    } else if (TR_FONT_STACKS[fontMode]) {
+      fontVal = TR_FONT_STACKS[fontMode];
+    }
+
+    let sizeVal = "max(11px, calc(1em - 2pt))";
+    if (cfg.translationSizeMode === "fixed") {
+      const px = Math.max(10, Math.min(36, Math.round(Number(cfg.translationSizeFixed) || 16)));
+      sizeVal = px + "px";
+    } else {
+      const rawOff = cfg.translationSizeOffset;
+      const off = (rawOff === undefined || rawOff === null || rawOff === "" || isNaN(Number(rawOff)))
+        ? -2
+        : Math.max(-10, Math.min(4, Math.round(Number(rawOff))));
+      sizeVal = off === 0 ? "1em" : (off > 0 ? `calc(1em + ${off}pt)` : `max(11px, calc(1em - ${Math.abs(off)}pt))`);
+    }
+
+    const colorVal = (cfg.translationColorMode === "custom" && cfg.translationColor)
+      ? String(cfg.translationColor).trim()
+      : "inherit";
+
+    const opRaw = Number(cfg.translationOpacity);
+    const op = isNaN(opRaw) ? 85 : Math.max(40, Math.min(100, Math.round(opRaw)));
+
+    root.style.setProperty("--lyrify-tr-font", fontVal);
+    root.style.setProperty("--lyrify-tr-size", sizeVal);
+    root.style.setProperty("--lyrify-tr-color", colorVal);
+    root.style.setProperty("--lyrify-tr-opacity", String(op / 100));
+  }
+
   async function loadSettings() {
     try {
       const r = await sendMessage({ type: "settings" });
-      if (r && r.ok && r.settings) state.settings = r.settings;
+      if (r && r.ok && r.settings) {
+        state.settings = r.settings;
+        applyTranslationAppearance(state.settings);
+      }
     } catch (e) { /* background در دسترس نیست */ }
   }
 
@@ -1698,7 +1746,7 @@
     let wdTimer = 0;
     try {
       const watchdog = new Promise((_, rej) => {
-        wdTimer = setTimeout(() => rej(new Error("watchdog")), 24000);
+        wdTimer = setTimeout(() => rej(new Error("watchdog")), 72000);
       });
       const r = await Promise.race([
         sendMessage({ type: "translate", song, lines: linesToSend, force: forceRetranslate }),
@@ -2048,6 +2096,7 @@
 
   async function init() {
     await loadSettings();
+    applyTranslationAppearance(state.settings);
     ensureButton();
     setStatus(state.settings.enabled ? "idle" : "off");
     setInterval(pollNowPlaying, 900);
@@ -2064,10 +2113,10 @@
         const modelOrStyleChanged =
           (prev.provider || "") !== (next.provider || "") ||
           (prev.model || "") !== (next.model || "") ||
-          (prev.baseUrl || "") !== (next.baseUrl || "") ||
           (prev.style || "poetic") !== (next.style || "poetic") ||
           (prev.targetLang || "fa") !== (next.targetLang || "fa");
         state.settings = next;
+        applyTranslationAppearance(next);
         if (!prevEnabled && next.enabled) {
           if (modelOrStyleChanged) {
             triggerRetranslate({ forceLang: false, bypassCache: false });

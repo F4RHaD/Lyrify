@@ -5,32 +5,34 @@ const api = (typeof browser !== "undefined") ? browser : chrome;
 const $ = (id) => document.getElementById(id);
 
 const KEY_HINTS = {
-  groq: "کلید رایگان از console.groq.com/keys (پلن رایگان کافی است)",
-  openrouter: "کلید رایگان از openrouter.ai/settings/keys — مدل‌های پسوند :free رایگان‌اند",
-  cerebras: "کلید رایگان از cloud.cerebras.ai (سهمیهٔ روزانهٔ رایگان)",
   gemini: "کلید رایگان از aistudio.google.com/apikey",
-  deepseek: "کلید از platform.deepseek.com (ارزان، پلن رایگان ندارد)",
-  mistral: "کلید از console.mistral.ai (پلن رایگان آزمایشی دارد)",
-  together: "کلید از api.together.xyz (اعتبار اولیهٔ رایگان)",
-  custom: "اگر سرورِ OpenAI-سازگار خودت کلید می‌خواهد، همین‌جا واردش کن"
+  groq: "کلید رایگان از console.groq.com/keys (پلن رایگان کافی است)"
 };
 
-/* نمونهٔ شکل کلید هر پرووایدر (برای placeholder) — فقط پیشوندهای شناخته‌شده */
 const KEY_PLACEHOLDERS = {
-  groq: "مثلاً gsk_...",
-  openrouter: "مثلاً sk-or-v1-...",
   gemini: "مثلاً AIza...",
-  deepseek: "مثلاً sk-..."
+  groq: "مثلاً gsk_..."
+};
+
+const FONT_STACKS = {
+  spotify: 'SpotifyMixUI, SpotifyMixUI-Arab, SpotifyMixUITitle, SpotifyMixUITitle-Arab, CircularSp-Arab, CircularSp, "Segoe UI", Tahoma, sans-serif',
+  vazirmatn: '"Vazirmatn", "Segoe UI", Tahoma, sans-serif',
+  noto: '"Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif',
+  system: '"Segoe UI", Tahoma, Arial, sans-serif'
 };
 
 let PROVIDERS = {};
 let settings = {};
 let saveTimer = 0;
+let autoFetchTimer = 0;
 let currentProvider = "";
-let currentModels = [];     // آرایهٔ مدل‌های فعلی: [{ id, desc, recommended }]
+let selectedModel = "";
+let currentModels = [];     // [{ id, desc, recommended }]
 let filterText = "";
 let isDropdownOpen = false;
+let focusedIdx = -1;
 let prevCacheUnit = "MB";
+let lastAutoFetchKey = {};  // provider -> keyHash برای جلوگیری از درخواست تکراری
 
 function sendMessage(msg) {
   try {
@@ -51,7 +53,7 @@ function debounceSave() {
     bar.classList.add("show");
     setTimeout(() => bar.classList.remove("show"), 1200);
     refreshCacheStats();
-  }, 500);
+  }, 400);
 }
 
 function readCacheMaxKB() {
@@ -75,11 +77,17 @@ function writeCacheMaxKB(kb) {
   }
 }
 
+function clampNum(v, min, max, fallback) {
+  const n = Number(v);
+  if (isNaN(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
 function readForm() {
   const styleEl = document.querySelector("input[name='style']:checked");
   const p = $("provider").value;
   const apiKey = $("apiKey").value.trim();
-  const model = $("model").value.trim();
+  const model = selectedModel.trim();
   const apiKeys = Object.assign({}, (settings && settings.apiKeys) || {});
   apiKeys[p] = apiKey;
   const modelsByProvider = Object.assign({}, (settings && settings.modelsByProvider) || {});
@@ -90,9 +98,16 @@ function readForm() {
     apiKeys,
     model,
     modelsByProvider,
-    baseUrl: $("baseUrl").value.trim(),
     targetLang: $("targetLang").value,
-    style: styleEl ? styleEl.value : "poetic",
+    style: styleEl && (styleEl.value === "poetic" || styleEl.value === "balanced") ? styleEl.value : "poetic",
+    translationFont: $("translationFont").value,
+    translationFontCustom: $("translationFontCustom").value.trim(),
+    translationSizeMode: $("translationSizeMode").value === "fixed" ? "fixed" : "relative",
+    translationSizeOffset: clampNum($("translationSizeOffset").value, -10, 4, -2),
+    translationSizeFixed: clampNum($("translationSizeFixed").value, 10, 36, 16),
+    translationColorMode: $("translationColorMode").value === "custom" ? "custom" : "auto",
+    translationColor: $("translationColor").value || "#ffffff",
+    translationOpacity: clampNum($("translationOpacity").value, 40, 100, 85),
     cacheEnabled: $("cacheEnabled").checked,
     cacheMaxKB: readCacheMaxKB(),
     lrclibEnabled: $("lrclibEnabled").checked,
@@ -104,18 +119,16 @@ function readForm() {
 
 function autoDescribeModel(id) {
   const low = (id || "").toLowerCase();
-  const isFree = low.endsWith(":free");
-  let desc = "مدل آماده برای ترجمهٔ لایریک";
-  if (low.includes("flash-lite")) desc = "سریع‌ترین و کم‌تأخیرترین مدل — عالی برای ترجمهٔ روان و فوری";
-  else if (low.includes("flash")) desc = "سریع و متعادل در سرعت و کیفیت ادبی";
-  else if (low.includes("instant") || low.includes("8b") || low.includes("mini") || low.includes("nano") || low.includes("20b")) {
-    desc = "مدل سبک با پاسخ‌گویی سریع و مصرف سهمیهٔ پایین";
-  } else if (low.includes("70b") || low.includes("120b") || low.includes("235b") || low.includes("large") || low.includes("pro") || low.includes("deepseek")) {
-    desc = "مدل قدرتمند با دقت ادبی و درک استعارهٔ بالا";
-  } else if (low.includes("chat") || low.includes("small") || low.includes("32b") || low.includes("27b")) {
-    desc = "متعادل و روان در ترجمهٔ چندزبانه";
+  if (low === "gemini-3-flash-preview") return "بهترین کیفیت ترجمه و درک استعاره؛ کمی کندتر (تایم‌اوت ۳۰+ ثانیه)";
+  if (low.includes("flash-lite")) return "سریع و کم‌تأخیر — بهترین تعادل سرعت و دقت برای ترجمهٔ روان";
+  if (low.includes("flash")) return "سریع و متعادل در سرعت و کیفیت ادبی";
+  if (low.includes("20b") || low.includes("mini") || low.includes("nano") || low.includes("8b")) {
+    return "مدل سبک با پاسخ‌گویی سریع و مصرف سهمیهٔ پایین";
   }
-  return isFree ? desc + " (رایگان)" : desc;
+  if (low.includes("120b") || low.includes("70b") || low.includes("qwen")) {
+    return "مدل قدرتمند با دقت ادبی و فارسی روان";
+  }
+  return "مدل عمومی آماده برای ترجمهٔ لایریک";
 }
 
 function buildModelCatalog(providerId, extraIds) {
@@ -137,8 +150,12 @@ function buildModelCatalog(providerId, extraIds) {
     });
   }
 
-  builtin.forEach((m, i) => addItem(m, i));
-  (extraIds || []).forEach((m) => addItem(m, -1));
+  // اگر لیست زنده دریافت شده، ابتدا مدل‌های پیشنهادی/مرتب را نشان بده
+  if (Array.isArray(extraIds) && extraIds.length) {
+    extraIds.forEach((m, i) => addItem(m, i));
+  } else {
+    builtin.forEach((m, i) => addItem(m, i));
+  }
   return out;
 }
 
@@ -146,63 +163,74 @@ function findRecommendedModel() {
   return currentModels.find((m) => m.recommended) || currentModels[0] || null;
 }
 
-function updateModelMeta() {
+function updateTriggerAndMeta() {
+  const rec = findRecommendedModel();
+  const activeId = selectedModel || (rec ? rec.id : "");
+  const matched = currentModels.find((m) => m.id === activeId);
+
+  $("modelTriggerId").textContent = activeId || "مدلی انتخاب نشده";
+  $("modelTriggerBadge").classList.toggle("hidden", !(matched && matched.recommended));
+
   const box = $("modelMeta");
   box.innerHTML = "";
-  const val = $("model").value.trim();
-  const rec = findRecommendedModel();
-  const matched = currentModels.find((m) => m.id === (val || (rec && rec.id)));
-
   const infoSpan = document.createElement("span");
-  if (val && matched) {
+  if (matched) {
     infoSpan.textContent = (matched.recommended ? "پیشنهادی ★ — " : "") + matched.desc;
-  } else if (val) {
-    infoSpan.textContent = autoDescribeModel(val);
-  } else if (rec) {
-    infoSpan.textContent = "پیش‌فرض فعال: " + rec.id + " — " + rec.desc;
+  } else if (selectedModel) {
+    infoSpan.textContent = autoDescribeModel(selectedModel);
   } else {
-    infoSpan.textContent = "شناسهٔ مدل را وارد کن یا «بارگیری مدل‌ها» را بزن.";
+    infoSpan.textContent = "مدل مناسب را از فهرست بالا انتخاب کن.";
   }
   box.appendChild(infoSpan);
 
-  if (rec && val !== rec.id) {
+  if (rec && selectedModel !== rec.id) {
     const recBtn = document.createElement("button");
     recBtn.type = "button";
     recBtn.className = "model-rec-pick";
     recBtn.textContent = "انتخاب مدل پیشنهادی: " + rec.id;
-    recBtn.addEventListener("click", () => {
-      selectModel(rec.id);
-    });
+    recBtn.addEventListener("click", () => selectModel(rec.id));
     box.appendChild(recBtn);
   }
 }
 
-function renderModelDropdown() {
-  const listEl = $("modelDropdown");
-  listEl.innerHTML = "";
+function getFilteredModels() {
   const q = filterText.trim().toLowerCase();
-  const activeVal = $("model").value.trim();
-
-  const items = q
+  return q
     ? currentModels.filter((m) => m.id.toLowerCase().includes(q) || m.desc.toLowerCase().includes(q))
     : currentModels;
+}
+
+function renderModelList() {
+  const listEl = $("modelList");
+  listEl.innerHTML = "";
+  const items = getFilteredModels();
+  const q = filterText.trim();
 
   if (!items.length) {
     const empty = document.createElement("div");
     empty.className = "combo-empty";
-    empty.textContent = currentModels.length
-      ? "مدلی با این عبارت پیدا نشد — می‌توانی شناسهٔ دلخواه را مستقیماً استفاده کنی"
-      : "فهرست پیش‌فرض خالی است؛ «بارگیری مدل‌ها» را بزن یا شناسه را تایپ کن";
+    empty.textContent = "مدلی با این عبارت در فهرست پیدا نشد";
     listEl.appendChild(empty);
+
+    if (q) {
+      const customBtn = document.createElement("button");
+      customBtn.type = "button";
+      customBtn.className = "combo-item combo-custom-use";
+      customBtn.textContent = "استفاده از شناسهٔ دلخواه: " + q;
+      customBtn.addEventListener("click", () => selectModel(q));
+      listEl.appendChild(customBtn);
+    }
     return;
   }
 
-  items.forEach((m) => {
+  if (focusedIdx >= items.length) focusedIdx = items.length - 1;
+
+  items.forEach((m, idx) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "combo-item" + (m.id === activeVal ? " active" : "");
+    btn.className = "combo-item" + (m.id === selectedModel ? " active" : "") + (idx === focusedIdx ? " focused" : "");
     btn.setAttribute("role", "option");
-    btn.setAttribute("aria-selected", m.id === activeVal ? "true" : "false");
+    btn.setAttribute("aria-selected", m.id === selectedModel ? "true" : "false");
 
     const top = document.createElement("div");
     top.className = "combo-item-top";
@@ -226,82 +254,186 @@ function renderModelDropdown() {
     btn.appendChild(top);
     btn.appendChild(descDiv);
 
-    btn.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      selectModel(m.id);
-    });
+    btn.addEventListener("click", () => selectModel(m.id));
     listEl.appendChild(btn);
   });
 }
 
-function openDropdown(showAll) {
-  if (showAll) filterText = "";
+function openDropdown() {
+  filterText = "";
+  focusedIdx = -1;
+  $("modelSearch").value = "";
   isDropdownOpen = true;
-  renderModelDropdown();
+  renderModelList();
   $("modelDropdown").classList.remove("hidden");
-  $("model").setAttribute("aria-expanded", "true");
+  $("modelTrigger").setAttribute("aria-expanded", "true");
+  setTimeout(() => $("modelSearch").focus(), 10);
 }
 
 function closeDropdown() {
   isDropdownOpen = false;
+  focusedIdx = -1;
   $("modelDropdown").classList.add("hidden");
-  $("model").setAttribute("aria-expanded", "false");
+  $("modelTrigger").setAttribute("aria-expanded", "false");
 }
 
 function selectModel(modelId) {
-  $("model").value = modelId;
-  filterText = "";
+  selectedModel = (modelId || "").trim();
+  const models = Object.assign({}, settings.modelsByProvider || {});
+  models[currentProvider] = selectedModel;
+  settings.modelsByProvider = models;
   closeDropdown();
-  updateModelMeta();
+  updateTriggerAndMeta();
   debounceSave();
+}
+
+function syncAppearanceUI() {
+  const fontVal = $("translationFont").value;
+  $("translationFontCustomField").classList.toggle("hidden", fontVal !== "custom");
+
+  const sizeMode = $("translationSizeMode").value;
+  $("sizeOffsetField").classList.toggle("hidden", sizeMode !== "relative");
+  $("sizeFixedField").classList.toggle("hidden", sizeMode !== "fixed");
+
+  const colorMode = $("translationColorMode").value;
+  $("customColorField").classList.toggle("hidden", colorMode !== "custom");
+  $("translationColorHex").textContent = ($("translationColor").value || "#ffffff").toUpperCase();
+
+  const opacity = clampNum($("translationOpacity").value, 40, 100, 85);
+  $("opacityVal").textContent = opacity + "%";
+
+  // پیش‌نمایش زنده
+  let fontStack = FONT_STACKS[fontVal] || FONT_STACKS.spotify;
+  if (fontVal === "custom") {
+    const customName = $("translationFontCustom").value.trim().replace(/["';{}]/g, "");
+    fontStack = customName ? `"${customName}", ${FONT_STACKS.spotify}` : FONT_STACKS.spotify;
+  }
+
+  let fontSize = "calc(1em - 2pt)";
+  if (sizeMode === "fixed") {
+    fontSize = clampNum($("translationSizeFixed").value, 10, 36, 16) + "px";
+  } else {
+    const off = clampNum($("translationSizeOffset").value, -10, 4, -2);
+    fontSize = off === 0 ? "1em" : (off > 0 ? `calc(1em + ${off}pt)` : `max(11px, calc(1em - ${Math.abs(off)}pt))`);
+  }
+
+  const color = colorMode === "custom" ? ($("translationColor").value || "#ffffff") : "inherit";
+  [$("previewTrActive"), $("previewTrInactive")].forEach((el) => {
+    el.style.fontFamily = fontStack;
+    el.style.fontSize = fontSize;
+    el.style.color = color;
+    el.style.opacity = String(opacity / 100);
+  });
+}
+
+async function autoLoadModelsOnce(providerId, apiKey) {
+  const key = (apiKey || "").trim();
+  if (!key) {
+    $("modelStatusHint").textContent = "پس از واردکردن کلید API، فهرست مدل‌های فیلترشده به‌صورت خودکار بارگیری می‌شود.";
+    return;
+  }
+  const cacheSig = providerId + ":" + key.slice(-8) + ":" + key.length;
+  if (lastAutoFetchKey[providerId] === cacheSig) return;
+  lastAutoFetchKey[providerId] = cacheSig;
+
+  $("modelStatusHint").textContent = "در حال بررسی فهرست مدل‌های سازگار…";
+  try {
+    const r = await sendMessage({ type: "models", provider: providerId, apiKey: key, force: false });
+    if (providerId !== currentProvider) return;
+    if (r && r.ok && Array.isArray(r.models) && r.models.length) {
+      currentModels = buildModelCatalog(providerId, r.models);
+      if (selectedModel && !currentModels.some((m) => m.id === selectedModel)) {
+        // اگر مدل قبلی در لیست نیست (مثلاً بازنشسته شده)، به مدل پیشنهادی سوییچ کن
+        const rec = findRecommendedModel();
+        if (rec) {
+          selectedModel = rec.id;
+          debounceSave();
+        }
+      }
+      updateTriggerAndMeta();
+      if (isDropdownOpen) renderModelList();
+      $("modelStatusHint").textContent =
+        (r.fromCache ? "فهرست آماده از کش — " : "فهرست مدل‌ها خودکار به‌روز شد — ") +
+        currentModels.length + " مدل عمومی سازگار";
+    } else if (r && !r.ok) {
+      delete lastAutoFetchKey[providerId];
+      $("modelStatusHint").textContent = "فهرست پیش‌فرض نمایش داده می‌شود (" + (r.error || "خطای ارتباط") + ")";
+    }
+  } catch (e) {
+    delete lastAutoFetchKey[providerId];
+    $("modelStatusHint").textContent = "فهرست پیش‌فرض نمایش داده می‌شود.";
+  }
+}
+
+function scheduleAutoLoadModels(providerId, apiKey) {
+  clearTimeout(autoFetchTimer);
+  autoFetchTimer = setTimeout(() => autoLoadModelsOnce(providerId, apiKey), 700);
 }
 
 function applySettingsToForm() {
   if (!settings || !Object.keys(settings).length) return;
   if (!settings.apiKeys) {
     settings.apiKeys = {};
-    if (settings.apiKey) settings.apiKeys[settings.provider || "groq"] = settings.apiKey;
+    if (settings.apiKey) settings.apiKeys[settings.provider || "gemini"] = settings.apiKey;
   }
   if (!settings.modelsByProvider) {
     settings.modelsByProvider = {};
-    if (settings.model) settings.modelsByProvider[settings.provider || "groq"] = settings.model;
+    if (settings.model) settings.modelsByProvider[settings.provider || "gemini"] = settings.model;
   }
-  $("provider").value = settings.provider || "groq";
-  $("baseUrl").value = settings.baseUrl || "";
+  const safeProv = PROVIDERS[settings.provider] ? settings.provider : "gemini";
+  $("provider").value = safeProv;
   $("targetLang").value = settings.targetLang || "fa";
-  const styleEl = document.querySelector("input[name='style'][value='" + (settings.style || "poetic") + "']");
+
+  const safeStyle = settings.style === "balanced" ? "balanced" : "poetic";
+  const styleEl = document.querySelector("input[name='style'][value='" + safeStyle + "']");
   if (styleEl) styleEl.checked = true;
+
+  $("translationFont").value = settings.translationFont || "spotify";
+  $("translationFontCustom").value = settings.translationFontCustom || "";
+  $("translationSizeMode").value = settings.translationSizeMode === "fixed" ? "fixed" : "relative";
+  $("translationSizeOffset").value = String(clampNum(settings.translationSizeOffset, -10, 4, -2));
+  $("translationSizeFixed").value = String(clampNum(settings.translationSizeFixed, 10, 36, 16));
+  $("translationColorMode").value = settings.translationColorMode === "custom" ? "custom" : "auto";
+  $("translationColor").value = settings.translationColor || "#ffffff";
+  $("translationOpacity").value = String(clampNum(settings.translationOpacity, 40, 100, 85));
+
   $("cacheEnabled").checked = settings.cacheEnabled !== false;
   writeCacheMaxKB(settings.cacheMaxKB || 2048);
   $("lrclibEnabled").checked = settings.lrclibEnabled !== false;
   $("neteaseEnabled").checked = settings.neteaseEnabled !== false;
   $("kugouEnabled").checked = settings.kugouEnabled !== false;
   $("lyricsOvhEnabled").checked = settings.lyricsOvhEnabled !== false;
-  onProviderChange();
+
+  syncAppearanceUI();
+  onProviderChange(false);
 }
 
-function onProviderChange() {
+function onProviderChange(shouldSave) {
   const p = $("provider").value;
   if (currentProvider && currentProvider !== p) {
     const keys = Object.assign({}, settings.apiKeys || {});
     keys[currentProvider] = $("apiKey").value.trim();
     settings.apiKeys = keys;
     const models = Object.assign({}, settings.modelsByProvider || {});
-    models[currentProvider] = $("model").value.trim();
+    models[currentProvider] = selectedModel;
     settings.modelsByProvider = models;
-    debounceSave();
+    if (shouldSave !== false) debounceSave();
   }
   currentProvider = p;
   $("keyHint").textContent = KEY_HINTS[p] || "";
   $("apiKey").placeholder = KEY_PLACEHOLDERS[p] || "کلید همین پرووایدر";
-  $("baseUrlField").classList.toggle("hidden", p !== "custom");
 
   currentModels = buildModelCatalog(p);
-  $("apiKey").value = (settings.apiKeys || {})[p] || "";
-  $("model").value = (settings.modelsByProvider || {})[p] || "";
-  filterText = "";
+  const savedKey = (settings.apiKeys || {})[p] || "";
+  $("apiKey").value = savedKey;
+
+  const savedModel = (settings.modelsByProvider || {})[p] || "";
+  const rec = findRecommendedModel();
+  selectedModel = savedModel || (rec ? rec.id : "");
+
   closeDropdown();
-  updateModelMeta();
+  updateTriggerAndMeta();
+  autoLoadModelsOnce(p, savedKey);
 }
 
 function formatBytesFa(bytes) {
@@ -333,6 +465,7 @@ async function init() {
   const provRes = await sendMessage({ type: "providers" });
   if (provRes && provRes.ok) PROVIDERS = provRes.providers || {};
   const sel = $("provider");
+  sel.innerHTML = "";
   Object.keys(PROVIDERS).forEach((k) => {
     const o = document.createElement("option");
     o.value = k;
@@ -344,9 +477,24 @@ async function init() {
   applySettingsToForm();
   refreshCacheStats();
 
-  ["provider", "apiKey", "baseUrl", "targetLang", "cacheEnabled", "cacheMaxValue", "lrclibEnabled", "neteaseEnabled", "kugouEnabled", "lyricsOvhEnabled"].forEach((id) => {
-    $(id).addEventListener("input", () => { if (id === "provider") onProviderChange(); debounceSave(); });
-    $(id).addEventListener("change", () => { if (id === "provider") onProviderChange(); debounceSave(); });
+  $("provider").addEventListener("change", () => {
+    onProviderChange(true);
+    debounceSave();
+  });
+
+  $("apiKey").addEventListener("input", () => {
+    debounceSave();
+    scheduleAutoLoadModels($("provider").value, $("apiKey").value);
+  });
+
+  ["targetLang", "cacheEnabled", "cacheMaxValue", "lrclibEnabled", "neteaseEnabled", "kugouEnabled", "lyricsOvhEnabled"].forEach((id) => {
+    $(id).addEventListener("input", debounceSave);
+    $(id).addEventListener("change", debounceSave);
+  });
+
+  ["translationFont", "translationFontCustom", "translationSizeMode", "translationSizeOffset", "translationSizeFixed", "translationColorMode", "translationColor", "translationOpacity"].forEach((id) => {
+    $(id).addEventListener("input", () => { syncAppearanceUI(); debounceSave(); });
+    $(id).addEventListener("change", () => { syncAppearanceUI(); debounceSave(); });
   });
 
   $("cacheMaxUnit").addEventListener("change", () => {
@@ -364,37 +512,52 @@ async function init() {
     el.addEventListener("change", debounceSave);
   });
 
-  /* کومبوباکس جستجوپذیر مدل */
-  const modelInp = $("model");
-  modelInp.addEventListener("focus", () => openDropdown(true));
-  modelInp.addEventListener("click", () => { if (!isDropdownOpen) openDropdown(true); });
-  modelInp.addEventListener("input", () => {
-    filterText = modelInp.value;
-    isDropdownOpen = true;
-    renderModelDropdown();
-    $("modelDropdown").classList.remove("hidden");
-    $("model").setAttribute("aria-expanded", "true");
-    updateModelMeta();
-    debounceSave();
-  });
-  modelInp.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeDropdown();
-  });
-
-  $("modelToggle").addEventListener("click", (e) => {
+  /* لیست کشویی جستجوپذیر مدل (بدون تغییر اشتباه مدل هنگام جستجو) */
+  $("modelTrigger").addEventListener("click", (e) => {
     e.preventDefault();
     if (isDropdownOpen) closeDropdown();
-    else {
-      openDropdown(true);
-      modelInp.focus();
+    else openDropdown();
+  });
+
+  $("modelSearch").addEventListener("input", () => {
+    filterText = $("modelSearch").value;
+    focusedIdx = 0;
+    renderModelList();
+  });
+
+  $("modelSearch").addEventListener("keydown", (e) => {
+    const items = getFilteredModels();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeDropdown();
+      $("modelTrigger").focus();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (items.length) {
+        focusedIdx = (focusedIdx + 1) % items.length;
+        renderModelList();
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (items.length) {
+        focusedIdx = focusedIdx <= 0 ? items.length - 1 : focusedIdx - 1;
+        renderModelList();
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (items.length && focusedIdx >= 0 && items[focusedIdx]) {
+        selectModel(items[focusedIdx].id);
+      } else if (items.length === 1) {
+        selectModel(items[0].id);
+      } else if (filterText.trim()) {
+        selectModel(filterText.trim());
+      }
     }
   });
 
   document.addEventListener("click", (e) => {
     const combo = $("modelCombo");
-    if (combo && !combo.contains(e.target) && e.target !== $("fetchModels")) {
-      closeDropdown();
-    }
+    if (combo && !combo.contains(e.target)) closeDropdown();
   });
 
   $("toggleKey").addEventListener("click", () => {
@@ -402,29 +565,6 @@ async function init() {
     const isPwd = inp.type === "password";
     inp.type = isPwd ? "text" : "password";
     $("toggleKey").textContent = isPwd ? "پنهان" : "نمایش";
-  });
-
-  $("fetchModels").addEventListener("click", async () => {
-    const btn = $("fetchModels");
-    btn.disabled = true;
-    btn.textContent = "...";
-    try {
-      await sendMessage({ type: "saveSettings", patch: readForm() });
-      const r = await sendMessage({ type: "models" });
-      if (r && r.ok) {
-        currentModels = buildModelCatalog($("provider").value, r.models);
-        openDropdown(true);
-        modelInp.focus();
-      } else {
-        const meta = $("modelMeta");
-        meta.textContent = "خطا در دریافت مدل‌ها: " + ((r && r.error) || "نامشخص");
-      }
-    } catch (e) {
-      $("modelMeta").textContent = "خطا در دریافت مدل‌ها: " + String((e && e.message) || e);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "بارگیری مدل‌ها";
-    }
   });
 
   $("testBtn").addEventListener("click", async () => {

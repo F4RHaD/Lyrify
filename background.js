@@ -1,6 +1,6 @@
 /* Lyrify
  * background.js: کش LRU، صف نرخ درخواست، ساخت پرامپت، و ارتباط با
- * پرووایدرهای OpenAI-سازگار (Groq / OpenRouter / Cerebras / ...).
+ * Google Gemini و Groq (سازگار با OpenAI API).
  * منطق ترجمه فقط اینجاست؛ content script فقط DOM را هوک می‌کند.
  */
 "use strict";
@@ -11,12 +11,19 @@ const api = (typeof browser !== "undefined") ? browser : chrome;
 
 const DEFAULTS = {
   enabled: true,
-  provider: "groq",        // groq | openrouter | cerebras | together | gemini | deepseek | mistral | custom
+  provider: "gemini",      // gemini | groq
   apiKey: "",
   model: "",               // خالی = مدل پیشنهادی همان پرووایدر
-  baseUrl: "",             // فقط برای custom
   targetLang: "fa",        // زبان مقصد ترجمه
-  style: "poetic",         // poetic | balanced | literal
+  style: "poetic",         // poetic | balanced
+  translationFont: "spotify",       // spotify | vazirmatn | noto | system | custom
+  translationFontCustom: "",        // نام فونت دلخواه
+  translationSizeMode: "relative",  // relative | fixed
+  translationSizeOffset: -2,        // پوینت نسبت به خط اصلی (پیش‌فرض ۲ پوینت کوچک‌تر)
+  translationSizeFixed: 16,         // اندازهٔ ثابت (پیکسل)
+  translationColorMode: "auto",     // auto | custom
+  translationColor: "#ffffff",      // رنگ دلخواه ترجمه
+  translationOpacity: 85,           // شفافیت (٪)
   cacheEnabled: true,
   cacheMaxKB: 2048,        // حداکثر حجم کش بر حسب کیلوبایت (پیش‌فرض ۲ مگابایت)
   lrclibEnabled: true,
@@ -26,93 +33,45 @@ const DEFAULTS = {
   minIntervalMs: 600,      // فاصلهٔ حداقلی بین درخواست‌ها (تنظیم داخلی)
   backoffMs: 1200,         // مکث اولیهٔ تلاش مجدد (تنظیم داخلی)
   retryAfterCapMs: 5000,   // سقف انتظار برای header «Retry-After» (تنظیم داخلی)
-  fetchTimeoutMs: 10000,   // سقف هر تلاش fetch (حداکثر ۱۰ ثانیه)
-  deadlineMs: 30000        // حداکثر زمان کل ترجمهٔ یک آهنگ
+  fetchTimeoutMs: 30000,   // سقف هر تلاش fetch (۳۰ ثانیه)
+  deadlineMs: 65000        // حداکثر زمان کل ترجمهٔ یک آهنگ
 };
 
 const PROVIDERS = {
-  groq: {
-    label: "Groq — سریع، پلن رایگان",
-    base: "https://api.groq.com/openai/v1",
-    models: ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "llama-3.1-8b-instant"],
-    modelMeta: {
-      "openai/gpt-oss-120b": { desc: "بسیار روان و دقیق برای ترجمهٔ ادبی روی Groq", recommended: true },
-      "llama-3.3-70b-versatile": { desc: "درک مفهومی قوی و مناسب ترانه‌های اصطلاح‌دار" },
-      "openai/gpt-oss-20b": { desc: "سبک و سریع با مصرف سهمیهٔ کمتر" },
-      "qwen/qwen3.8-27b": { desc: "متعادل و توانمند در چندزبانه‌بودن" },
-      "llama-3.1-8b-instant": { desc: "فوق‌العاده سریع برای خطوط ساده" }
-    }
-  },
-  openrouter: {
-    label: "OpenRouter — مدل‌های پسوند :free",
-    base: "https://openrouter.ai/api/v1",
-    models: ["deepseek/deepseek-chat-v3.1:free", "meta-llama/llama-3.3-70b-instruct:free", "qwen/qwen3-235b-a22b:free", "mistralai/mistral-small-3.2-24b-instruct:free", "google/gemini-2.0-flash-exp:free", "moonshotai/kimi-k2:free"],
-    modelMeta: {
-      "deepseek/deepseek-chat-v3.1:free": { desc: "رایگان با ترجمهٔ فارسی بسیار طبیعی و شاعرانه", recommended: true },
-      "meta-llama/llama-3.3-70b-instruct:free": { desc: "رایگان، دقیق و پایدار در قالب JSON" },
-      "qwen/qwen3-235b-a22b:free": { desc: "رایگان، هوشمند در استعاره‌ها و زبان‌های مختلف" },
-      "mistralai/mistral-small-3.2-24b-instruct:free": { desc: "رایگان، سبک و پاسخ‌گویی سریع" },
-      "google/gemini-2.0-flash-exp:free": { desc: "رایگان، سریع با پشتیبانی عالی از زبان‌های جهان" },
-      "moonshotai/kimi-k2:free": { desc: "رایگان و توانا در درک متن‌های طولانی" }
-    }
-  },
-  cerebras: {
-    label: "Cerebras — فوق‌سریع، سهمیهٔ رایگان روزانه",
-    base: "https://api.cerebras.ai/v1",
-    models: ["llama-3.3-70b", "qwen-3-32b", "gpt-oss-120b", "llama3.1-8b"],
-    modelMeta: {
-      "llama-3.3-70b": { desc: "پاسخ آنی با کیفیت ادبی عالی روی Cerebras", recommended: true },
-      "qwen-3-32b": { desc: "سریع و دقیق برای زبان‌های آسیایی و اروپایی" },
-      "gpt-oss-120b": { desc: "مدل بزرگ با لحن شاعرانهٔ قوی" },
-      "llama3.1-8b": { desc: "حداکثر سرعت و کمترین تأخیر" }
-    }
-  },
-  together: {
-    label: "Together AI",
-    base: "https://api.together.xyz/v1",
-    models: ["meta-llama/Llama-3.3-70B-Instruct-Turbo", "Qwen/Qwen2.5-72B-Instruct-Turbo", "deepseek-ai/DeepSeek-V3"],
-    modelMeta: {
-      "meta-llama/Llama-3.3-70B-Instruct-Turbo": { desc: "نسخهٔ توربو با تعادل عالی سرعت و کیفیت", recommended: true },
-      "Qwen/Qwen2.5-72B-Instruct-Turbo": { desc: "دقیق در ترجمهٔ چندزبانه و حفظ ساختار" },
-      "deepseek-ai/DeepSeek-V3": { desc: "ترجمهٔ ادبی قوی و طبیعی" }
-    }
-  },
   gemini: {
     label: "Google Gemini — کلید رایگان AI Studio",
     base: "https://generativelanguage.googleapis.com/v1beta/openai",
-    models: ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"],
+    models: [
+      "gemini-flash-lite-latest",
+      "gemini-3-flash-preview",
+      "gemini-3.5-flash-lite",
+      "gemini-flash-latest"
+    ],
     modelMeta: {
-      "gemini-flash-lite-latest": { desc: "سریع‌ترین و کم‌تأخیرترین مدل جمنای — بهترین عملکرد و سرعت در تست واقعی", recommended: true },
-      "gemini-2.5-flash-lite": { desc: "نسخهٔ پایدار و سبک ۲.۵ — مناسب پلن رایگان با مصرف سهمیهٔ پایین" },
-      "gemini-2.5-flash": { desc: "کیفیت ادبی و استعارهٔ بالاتر؛ کمی کندتر از Flash Lite" },
-      "gemini-flash-latest": { desc: "آخرین نسخهٔ Flash استاندارد — متعادل بین سرعت و عمق" },
-      "gemini-2.0-flash": { desc: "نسخهٔ قبلی Flash — سریع و آزموده‌شده" }
+      "gemini-flash-lite-latest": { desc: "پیشنهادی برای استفادهٔ روزمره — بهترین تعادل سرعت و دقت", recommended: true },
+      "gemini-3-flash-preview": { desc: "بهترین کیفیت ترجمه و درک استعاره؛ کمی کندتر (تایم‌اوت ۳۰+ ثانیه)" },
+      "gemini-3.5-flash-lite": { desc: "مدل سبک و سریع نسل ۳.۵ با مصرف سهمیهٔ پایین" },
+      "gemini-flash-latest": { desc: "آخرین نسخهٔ Flash استاندارد — متعادل بین سرعت و عمق" }
     }
   },
-  deepseek: {
-    label: "DeepSeek",
-    base: "https://api.deepseek.com/v1",
-    models: ["deepseek-chat"],
+  groq: {
+    label: "Groq — سریع، پلن رایگان",
+    base: "https://api.groq.com/openai/v1",
+    models: [
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "qwen/qwen3.8-27b"
+    ],
     modelMeta: {
-      "deepseek-chat": { desc: "مدل اصلی DeepSeek-V3 — فارسی بسیار روان و طبیعی", recommended: true }
+      "openai/gpt-oss-120b": { desc: "بسیار روان و دقیق برای ترجمهٔ ادبی روی Groq", recommended: true },
+      "openai/gpt-oss-20b": { desc: "سبک و سریع با مصرف سهمیهٔ کمتر" },
+      "qwen/qwen3.8-27b": { desc: "متعادل و توانمند در چندزبانه‌بودن و فارسی" }
     }
-  },
-  mistral: {
-    label: "Mistral",
-    base: "https://api.mistral.ai/v1",
-    models: ["mistral-small-latest", "mistral-large-latest"],
-    modelMeta: {
-      "mistral-small-latest": { desc: "سریع، کم‌هزینه و مناسب ترجمهٔ خطوط کوتاه", recommended: true },
-      "mistral-large-latest": { desc: "مدل بزرگ‌تر با ظرافت معنایی بالاتر" }
-    }
-  },
-  custom: {
-    label: "سرور OpenAI-سازگار سفارشی (مثل llama-server لوکال)",
-    base: "",
-    models: [],
-    modelMeta: {}
   }
 };
+
+const MODEL_CACHE_KEY = "modelListCacheV1";
+const MODEL_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // ۱۲ ساعت
 
 const LANG_NAMES = {
   fa: "Persian (Farsi)", en: "English", ar: "Arabic", tr: "Turkish", fr: "French",
@@ -123,21 +82,19 @@ const LANG_NAMES = {
 
 const STYLE_RULES = {
   poetic: "Prioritize a natural, lyrical, poetic rendering that sings well in the target language. Beauty and emotional force over strict literalism — but never sacrifice the meaning.",
-  balanced: "Balance fidelity and fluency: stay close to the original meaning while keeping the translation natural and readable.",
-  literal: "Translate as literally as the target grammar allows, so a language learner can map words back to the original. Keep it grammatical but stay closest to the source wording."
+  balanced: "Balance fidelity and fluency: stay close to the original meaning while keeping the translation natural and readable."
 };
 
 const ERR_FA = {
   "no-key": "کلید API تنظیم نشده — از تنظیمات افزونه واردش کن",
   "http-401": "کلید API نامعتبر یا منقضی است",
   "http-403": "دسترسی به این مدل با این کلید مجاز نیست",
-  "http-404": "شناسهٔ مدل پیدا نشد — از دکمهٔ «بارگیری مدل‌ها» مدل درست را انتخاب کن",
+  "http-404": "شناسهٔ مدل پیدا نشد — مدل دیگری از فهرست تنظیمات انتخاب کن",
   "http-429": "محدودیت نرخ یا سهمیهٔ روزانه — کمی صبر کن یا مدل سبک‌تری انتخاب کن",
   "http-402": "اعتبار این پرووایدر کافی نیست",
-  "timeout": "پاسخ مدل بیش از حد طول کشید — مدل سبک‌تری امتحان کن",
+  "timeout": "پاسخ مدل بیش از ۳۰ ثانیه طول کشید — مدل سبک‌تری مثل flash-lite امتحان کن",
   "network": "اتصال به سرور پرووایدر برقرار نشد — اینترنت یا فیلتر/تحریم را چک کن (با VPN معمولاً حل می‌شود)",
   "canceled": "ترجمهٔ این آهنگ لغو شد (آهنگ عوض شد)",
-  "baseUrl-missing": "آدرس سرور سفارشی خالی است",
   "bad-response": "پاسخ مدل نامعتبر بود — مدل دیگری امتحان کن"
 };
 
@@ -200,14 +157,36 @@ function storageRemove(keys) {
   });
 }
 
+function normalizeSettings(raw) {
+  const s = Object.assign({}, DEFAULTS, raw || {});
+  if (!PROVIDERS[s.provider]) {
+    const keys = s.apiKeys || {};
+    s.provider = keys.gemini ? "gemini" : (keys.groq ? "groq" : "gemini");
+  }
+  if (s.apiKeys && typeof s.apiKeys === "object") {
+    s.apiKey = s.apiKeys[s.provider] !== undefined ? s.apiKeys[s.provider] : (raw && raw.provider === s.provider ? (raw.apiKey || "") : "");
+  }
+  if (s.modelsByProvider && typeof s.modelsByProvider === "object" && s.modelsByProvider[s.provider] !== undefined) {
+    s.model = s.modelsByProvider[s.provider];
+  }
+  if (!STYLE_RULES[s.style]) s.style = "poetic";
+  if (typeof s.fetchTimeoutMs !== "number" || s.fetchTimeoutMs < 5000) s.fetchTimeoutMs = DEFAULTS.fetchTimeoutMs;
+  if (typeof s.deadlineMs !== "number" || s.deadlineMs < 10000) s.deadlineMs = DEFAULTS.deadlineMs;
+  // مهاجرت مدل‌های بازنشستهٔ Google Gemini (سری ۲.۵ و قدیمی‌تر)
+  if (s.provider === "gemini" && s.model && !isAllowedModel("gemini", s.model)) {
+    s.model = PROVIDERS.gemini.models[0];
+  }
+  return s;
+}
+
 async function getSettings() {
   const got = await storageGet("settings");
-  return Object.assign({}, DEFAULTS, (got && got.settings) || {});
+  return normalizeSettings((got && got.settings) || {});
 }
 
 async function saveSettings(patch) {
   const cur = await getSettings();
-  const next = Object.assign({}, cur, patch || {});
+  const next = normalizeSettings(Object.assign({}, cur, patch || {}));
   await storageSet({ settings: next });
   return next;
 }
@@ -366,9 +345,9 @@ function extractContent(data) {
 
 async function callProvider(settings, messages, opts) {
   const o = opts || {};
-  const prov = PROVIDERS[settings.provider] || PROVIDERS.custom;
-  const base = ((settings.provider === "custom" ? settings.baseUrl : prov.base) || "").replace(/\/+$/, "");
-  if (!base) throw new Error("baseUrl-missing");
+  const prov = PROVIDERS[settings.provider] || PROVIDERS.gemini;
+  const base = (prov.base || "").replace(/\/+$/, "");
+  if (!base) throw new Error("network: آدرس سرور پرووایدر نامشخص است");
   if (!settings.apiKey) throw new Error("no-key");
 
   const url = base + "/chat/completions";
@@ -384,14 +363,10 @@ async function callProvider(settings, messages, opts) {
     "Content-Type": "application/json",
     "Authorization": "Bearer " + settings.apiKey
   };
-  if (settings.provider === "openrouter") {
-    headers["HTTP-Referer"] = "https://open.spotify.com";
-    headers["X-Title"] = "Lyrify";
-  }
 
   const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : 1200;
   const raCap = (typeof settings.retryAfterCapMs === "number" && settings.retryAfterCapMs > 0) ? settings.retryAfterCapMs : 5000;
-  const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : 10000;
+  const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : DEFAULTS.fetchTimeoutMs;
   let lastErr = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (o.signal && o.signal.aborted) throw new Error("canceled");
@@ -489,7 +464,8 @@ function abortSong(song) {
 async function translateTrack(song, lines, opts) {
   const force = !!(opts && opts.force);
   const settings = await getSettings();
-  const activeModel = settings.model || ((PROVIDERS[settings.provider] || PROVIDERS.custom).models[0] || "");
+  const prov = PROVIDERS[settings.provider] || PROVIDERS.gemini;
+  const activeModel = settings.model || (prov.models[0] || "");
   const key = songKey(song) + ":" + settings.provider + ":" + activeModel + ":" + (settings.style || "poetic") + ":" + (settings.targetLang || "fa");
   if (!force) {
     const cached = await cacheGet(key, settings);
@@ -886,24 +862,117 @@ async function fetchLyricsFromProviders(song, settings) {
 
 /* ---------------- ابزارهای تنظیمات ---------------- */
 
-async function fetchModels() {
+const EXCLUDED_MODEL_RE = /(tts|whisper|orpheus|audio|voice|speech|transcrib|imagen|image|-img\b|veo|video|sora|embed|rerank|bge|guard|safeguard|moderation|safety|shield|robotics|computer-use|antigravity|deep-research|research|codex|coding|\bcode-|codegemma|starcoder|aqa|text-bison|chat-bison|learnlm|nano-banana|lyria|music|native-audio|dialog|realtime|live-|tuning|deprecated|customtools|compound)/i;
+
+function isAllowedModel(providerId, id) {
+  const clean = String(id || "").trim();
+  if (!clean) return false;
+  if (EXCLUDED_MODEL_RE.test(clean)) return false;
+  const low = clean.toLowerCase();
+
+  if (providerId === "gemini") {
+    if (!low.startsWith("gemini-")) return false;
+    // حذف نسل‌های قدیمی/بازنشسته (1.x و 2.x از جمله 2.5)
+    if (/^gemini-(?:1|2)(?:\.|-|$)/.test(low)) return false;
+    // حذف مدل‌های تخصصی یا تاریخ‌دارِ شلوغ
+    if (/(?:-\d{3}$|-\d{2}-\d{2}$|-exp(?:-|$)|-pro(?:-|$)|vision)/.test(low)) return false;
+    // فقط مدل‌های عمومی flash، flash-lite و preview عمومی
+    return /(flash|lite|preview|latest)/.test(low);
+  }
+
+  if (providerId === "groq") {
+    if (/(vision|tool-use|allam|distil-|playai)/.test(low)) return false;
+    return true;
+  }
+
+  return false;
+}
+
+function modelRank(providerId, id) {
+  const low = id.toLowerCase();
+  if (providerId === "gemini") {
+    if (low === "gemini-flash-lite-latest") return 0;
+    if (low === "gemini-3-flash-preview") return 1;
+    if (low === "gemini-3.5-flash-lite") return 2;
+    if (low === "gemini-flash-latest") return 3;
+    if (low.includes("flash-lite")) return 10;
+    if (low.includes("flash")) return 20;
+    return 30;
+  }
+  if (providerId === "groq") {
+    if (low === "openai/gpt-oss-120b") return 0;
+    if (low === "openai/gpt-oss-20b") return 1;
+    if (low.includes("qwen")) return 2;
+    return 20;
+  }
+  return 50;
+}
+
+function filterUsableModels(providerId, ids) {
+  const seen = new Set();
+  const out = [];
+  (ids || []).forEach((raw) => {
+    const clean = (providerId === "gemini" ? String(raw || "").replace(/^models\//i, "") : String(raw || "")).trim();
+    if (!clean || seen.has(clean)) return;
+    if (!isAllowedModel(providerId, clean)) return;
+    seen.add(clean);
+    out.push(clean);
+  });
+  return out.sort((a, b) => {
+    const ra = modelRank(providerId, a);
+    const rb = modelRank(providerId, b);
+    if (ra !== rb) return ra - rb;
+    return a.localeCompare(b);
+  });
+}
+
+async function fetchModels(opts) {
+  const o = opts || {};
   const settings = await getSettings();
-  const prov = PROVIDERS[settings.provider] || PROVIDERS.custom;
-  const base = ((settings.provider === "custom" ? settings.baseUrl : prov.base) || "").replace(/\/+$/, "");
-  if (!base) throw new Error("baseUrl-missing");
-  if (!settings.apiKey) throw new Error("no-key");
-  const res = await fetch(base + "/models", {
-    headers: { "Authorization": "Bearer " + settings.apiKey }
+  const providerId = o.provider && PROVIDERS[o.provider] ? o.provider : settings.provider;
+  const prov = PROVIDERS[providerId] || PROVIDERS.gemini;
+  const apiKey = (o.apiKey !== undefined ? String(o.apiKey) : ((settings.apiKeys && settings.apiKeys[providerId]) || settings.apiKey || "")).trim();
+  const base = (prov.base || "").replace(/\/+$/, "");
+  if (!base) throw new Error("network: آدرس سرور نامشخص است");
+  if (!apiKey) return { models: filterUsableModels(providerId, prov.models), fromCache: false, live: false };
+
+  const keyHash = hashStr(apiKey);
+  const cacheObj = ((await storageGet(MODEL_CACHE_KEY)) || {})[MODEL_CACHE_KEY] || {};
+  const cached = cacheObj[providerId];
+  if (!o.force && cached && cached.keyHash === keyHash && Array.isArray(cached.models) && (Date.now() - (cached.t || 0)) < MODEL_CACHE_TTL_MS) {
+    return { models: filterUsableModels(providerId, cached.models), fromCache: true, live: true, fetchedAt: cached.t };
+  }
+
+  const res = await fetchWithTimeout(base + "/models", 12000, {
+    headers: { "Authorization": "Bearer " + apiKey }
   });
   if (!res.ok) throw new Error("http-" + res.status);
   const data = await res.json();
-  const ids = (data.data || data.models || [])
-    .map((m) => (m && (m.id || m.name)) || String(m))
-    .map((id) => (settings.provider === "gemini" ? id.replace(/^models\//i, "") : id))
-    .filter(Boolean)
-    .sort();
-  return ids;
+  const rawIds = (data.data || data.models || []).map((m) => (m && (m.id || m.name)) || String(m));
+  const filtered = filterUsableModels(providerId, rawIds);
+  const finalList = filtered.length ? filtered : filterUsableModels(providerId, prov.models);
+
+  cacheObj[providerId] = { keyHash, models: finalList, t: Date.now() };
+  await storageSet({ [MODEL_CACHE_KEY]: cacheObj });
+  return { models: finalList, fromCache: false, live: true, fetchedAt: cacheObj[providerId].t };
 }
+
+async function warmupModelsOnce() {
+  try {
+    const settings = await getSettings();
+    const keys = settings.apiKeys || {};
+    const providersToWarm = ["gemini", "groq"].filter((p) => {
+      const k = keys[p] || (settings.provider === p ? settings.apiKey : "");
+      return !!(k && String(k).trim());
+    });
+    for (const p of providersToWarm) {
+      try {
+        await fetchModels({ provider: p, apiKey: keys[p] || settings.apiKey, force: false });
+      } catch (e) { /* بی‌صدا در پس‌زمینه */ }
+    }
+  } catch (e) {}
+}
+warmupModelsOnce();
 
 async function runTest() {
   const settings = await getSettings();
@@ -1048,9 +1117,11 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "providers":
           sendResponse({ ok: true, providers: PROVIDERS });
           break;
-        case "models":
-          sendResponse({ ok: true, models: await fetchModels() });
+        case "models": {
+          const mr = await fetchModels({ provider: msg.provider, apiKey: msg.apiKey, force: !!msg.force });
+          sendResponse({ ok: true, models: mr.models, fromCache: mr.fromCache, live: mr.live, fetchedAt: mr.fetchedAt });
           break;
+        }
         case "fetchExternalLyrics": {
           const settings = await getSettings();
           const out = await fetchLyricsFromProviders(msg.song, settings);
@@ -1095,8 +1166,8 @@ if (typeof module !== "undefined" && module.exports) {
         DEFAULTS, PROVIDERS, getSettings, saveSettings, faError,
         cacheGet, cacheSet, cacheStats, cacheAll: () => storageGet(CACHE_KEY),
       songKey, hashStr, buildMessages, parseTranslation,
-      callProvider, translateTrack, fetchModels, runTest, rateGate,
-      abortSong, songSig
+      callProvider, translateTrack, fetchModels, filterUsableModels, isAllowedModel, runTest, rateGate,
+      abortSong, songSig, normalizeSettings
     }
   };
 }
