@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>تنظیمات Lyrify</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;700&family=Vazirmatn:wght@400;500;700&display=swap">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
@@ -41,7 +44,7 @@
         <div class="combo-wrap" id="modelCombo">
           <button id="modelTrigger" type="button" class="combo-trigger" aria-haspopup="listbox" aria-expanded="false">
             <span class="combo-trigger-main">
-              <span id="modelTriggerId" class="combo-trigger-id" dir="ltr">gemini-3-flash-preview</span>
+              <span id="modelTriggerId" class="combo-trigger-id" dir="ltr">gemini-flash-lite-latest</span>
               <span id="modelTriggerBadge" class="rec-badge hidden">پیشنهادی</span>
             </span>
             <span class="combo-chevron" aria-hidden="true">▾</span>
@@ -65,7 +68,7 @@
 
     <section class="card">
       <h2>ظاهر ترجمه</h2>
-      <p class="sub">پیش‌فرض دقیقاً از فونت فارسی/عربی جدید اسپاتیفای (SpotifyMixUI-Arab) با اندازهٔ ۲ پوینت کوچک‌تر از خط اصلی استفاده می‌کند.</p>
+      <p class="sub">اندازه به‌صورت درصدی از متن اصلی محاسبه می‌شود تا در کارت سایدبار و نمای تمام‌صفحه دقیقاً یک تناسب یکسان داشته باشد.</p>
 
       <label class="field">
         <span>فونت ترجمه</span>
@@ -76,6 +79,7 @@
           <option value="system">فونت سیستم (Segoe UI / Tahoma)</option>
           <option value="custom">فونت دلخواه…</option>
         </select>
+        <span class="hint hidden" id="spotifyFontHint">فونت <code>SpotifyMixUI-Arab</code> فقط داخل صفحهٔ <code>open.spotify.com</code> بارگذاری می‌شود؛ در پیش‌نمایش این صفحه با فونت جایگزین سیستم نمایش داده می‌شود.</span>
       </label>
 
       <label class="field hidden" id="translationFontCustomField">
@@ -83,46 +87,32 @@
         <input id="translationFontCustom" type="text" dir="ltr" placeholder="مثلاً IRANSansX, Vazirmatn" autocomplete="off" spellcheck="false">
       </label>
 
-      <div class="appearance-grid">
-        <label class="field">
-          <span>حالت اندازه</span>
-          <select id="translationSizeMode">
-            <option value="relative">نسبی به خط اصلی (پیشنهادی)</option>
-            <option value="fixed">اندازهٔ ثابت (پیکسل)</option>
-          </select>
-        </label>
-
-        <label class="field" id="sizeOffsetField">
-          <span>اختلاف با خط اصلی (پوینت)</span>
-          <div class="row compact-row">
-            <input id="translationSizeOffset" type="number" dir="ltr" min="-10" max="4" step="1" value="-2">
-            <span class="unit-tag">pt</span>
+      <label class="field">
+        <span>اندازه نسبت به خط اصلی (<strong id="sizePercentVal">75%</strong>)</span>
+        <div class="row compact-row size-slider-row">
+          <input id="translationSizePercentRange" type="range" min="30" max="150" step="1" value="75">
+          <div class="row compact-row pct-input-wrap">
+            <input id="translationSizePercent" type="number" dir="ltr" min="30" max="150" step="1" value="75">
+            <span class="unit-tag">%</span>
           </div>
-        </label>
-
-        <label class="field hidden" id="sizeFixedField">
-          <span>اندازهٔ ثابت</span>
-          <div class="row compact-row">
-            <input id="translationSizeFixed" type="number" dir="ltr" min="10" max="36" step="1" value="16">
-            <span class="unit-tag">px</span>
-          </div>
-        </label>
-      </div>
+        </div>
+        <span class="hint">مثلاً ۵۰٪ یعنی دقیقاً نصف اندازهٔ متن اصلی، ۷۵٪ (پیش‌فرض) یعنی سه‌چهارم متن اصلی.</span>
+      </label>
 
       <div class="appearance-grid">
         <label class="field">
           <span>رنگ ترجمه</span>
           <select id="translationColorMode">
-            <option value="auto">خودکار (هماهنگ با رنگ خط اسپاتیفای)</option>
             <option value="custom">رنگ دلخواه</option>
+            <option value="auto">خودکار (هم‌رنگ خط)</option>
           </select>
         </label>
 
-        <label class="field hidden" id="customColorField">
+        <label class="field" id="customColorField">
           <span>انتخاب رنگ</span>
           <div class="row compact-row">
-            <input id="translationColor" type="color" value="#ffffff">
-            <span id="translationColorHex" class="unit-tag" dir="ltr">#FFFFFF</span>
+            <input id="translationColor" type="color" value="#ffffaa">
+            <span id="translationColorHex" class="unit-tag" dir="ltr">#FFFFAA</span>
           </div>
         </label>
 
@@ -132,16 +122,23 @@
         </label>
       </div>
 
-      <div class="preview-card" aria-label="پیش‌نمایش ترجمه">
-        <div class="preview-label">پیش‌نمایش زنده</div>
-        <div class="preview-line is-active">
-          <div>Hello darkness, my old friend</div>
-          <div id="previewTrActive" class="preview-tr" dir="rtl">سلام تاریکی، دوست دیرین من</div>
+      <div class="preview-card" aria-label="پیش‌نمایش زنده ترجمه">
+        <div class="preview-label">پیش‌نمایش زنده (تناسب واقعی در کارت سایدبار و نمای تمام‌صفحه)</div>
+        <div class="preview-stage">
+          <div class="preview-mode-tag">کارت سایدبار (24px)</div>
+          <div class="preview-line is-card is-active">
+            <div class="preview-orig">Hello darkness, my old friend</div>
+            <div id="previewTrCard" class="preview-tr" dir="rtl">سلام تاریکی، دوست دیرین من</div>
+          </div>
         </div>
-        <div class="preview-line is-inactive">
-          <div>I've come to talk with you again</div>
-          <div id="previewTrInactive" class="preview-tr" dir="rtl">آمده‌ام دوباره با تو سخن بگویم</div>
+        <div class="preview-stage">
+          <div class="preview-mode-tag">نمای تمام‌صفحه (36px)</div>
+          <div class="preview-line is-full is-active">
+            <div class="preview-orig">I've come to talk with you again</div>
+            <div id="previewTrFull" class="preview-tr" dir="rtl">آمده‌ام دوباره با تو سخن بگویم</div>
+          </div>
         </div>
+        <div class="preview-meta" id="previewMeta"></div>
       </div>
     </section>
 
@@ -158,24 +155,32 @@
           <strong>متعادل</strong>
           <small>میانه‌ای میان وفاداری به متن و روانی</small>
         </label>
+        <label class="radio">
+          <input type="radio" name="style" value="literal">
+          <strong>تحت‌اللفظی</strong>
+          <small>نزدیک به واژه‌ها و ساختار دقیق خط اصلی، بدون برداشت آزاد</small>
+        </label>
       </div>
 
-      <label class="field">
-        <span>زبان مقصد</span>
-        <select id="targetLang">
-          <option value="fa">فارسی</option>
-          <option value="en">English</option>
-          <option value="ar">العربية</option>
-          <option value="tr">Türkçe</option>
-          <option value="ur">اردو</option>
-          <option value="ku">کوردی (سورانی)</option>
-          <option value="fr">Français</option>
-          <option value="de">Deutsch</option>
-          <option value="es">Español</option>
-          <option value="ru">Русский</option>
-          <option value="ja">日本語</option>
-        </select>
-      </label>
+      <div class="field" id="langField">
+        <span class="field-label">زبان مقصد</span>
+        <div class="combo-wrap" id="langCombo">
+          <button id="langTrigger" type="button" class="combo-trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span class="combo-trigger-main">
+              <span id="langTriggerLabel" class="combo-trigger-id">فارسی</span>
+              <span id="langTriggerSub" class="lang-trigger-sub" dir="ltr">Persian (Farsi) · fa</span>
+            </span>
+            <span class="combo-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div id="langDropdown" class="combo-panel hidden" role="dialog" aria-label="انتخاب زبان مقصد">
+            <div class="combo-search-wrap">
+              <input id="langSearch" type="text" class="combo-search" dir="auto" placeholder="جستجوی زبان (مثلاً فارسی، انگلیسی، French، ja)..." autocomplete="off" spellcheck="false">
+            </div>
+            <div id="langList" class="combo-list" role="listbox"></div>
+          </div>
+        </div>
+        <span class="hint">فهرست شامل بیش از ۱۱۰ زبان قابل پشتیبانی در Google Gemini است (پیش‌فرض: فارسی).</span>
+      </div>
     </section>
 
     <section class="card">
@@ -239,6 +244,7 @@
 
     <div id="saveBar">ذخیره شد</div>
   </main>
+  <script src="../shared/languages.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

@@ -23,6 +23,13 @@ const FONT_STACKS = {
   system: '"Segoe UI", Tahoma, Arial, sans-serif'
 };
 
+const ALL_LANGS = (typeof globalThis !== "undefined" && globalThis.LyrifyLangs && Array.isArray(globalThis.LyrifyLangs.LANGUAGES))
+  ? globalThis.LyrifyLangs.LANGUAGES
+  : [
+      { code: "fa", nameEn: "Persian (Farsi)", nameFa: "فارسی", native: "فارسی" },
+      { code: "en", nameEn: "English", nameFa: "انگلیسی", native: "English" }
+    ];
+
 let PROVIDERS = {};
 let settings = {};
 let saveTimer = 0;
@@ -30,10 +37,14 @@ let saveBarTimer = 0;
 let autoFetchTimer = 0;
 let currentProvider = "";
 let selectedModel = "";
+let selectedLang = "fa";
 let currentModels = [];     // [{ id, desc, recommended }]
 let filterText = "";
 let isDropdownOpen = false;
 let focusedIdx = -1;
+let langFilterText = "";
+let isLangDropdownOpen = false;
+let langFocusedIdx = -1;
 let prevCacheUnit = "MB";
 let lastAutoFetchKey = {};  // provider -> signature برای جلوگیری از درخواست تکراری
 
@@ -124,21 +135,22 @@ function readForm() {
   else delete apiKeys[p];
   const modelsByProvider = Object.assign({}, (settings && settings.modelsByProvider) || {});
   modelsByProvider[p] = model;
+  const styleVal = styleEl && (styleEl.value === "poetic" || styleEl.value === "balanced" || styleEl.value === "literal")
+    ? styleEl.value
+    : "poetic";
   const patch = {
     provider: p,
     apiKey,
     apiKeys,
     model,
     modelsByProvider,
-    targetLang: $("targetLang").value,
-    style: styleEl && (styleEl.value === "poetic" || styleEl.value === "balanced") ? styleEl.value : "poetic",
+    targetLang: selectedLang || "fa",
+    style: styleVal,
     translationFont: $("translationFont").value,
     translationFontCustom: $("translationFontCustom").value.trim(),
-    translationSizeMode: $("translationSizeMode").value === "fixed" ? "fixed" : "relative",
-    translationSizeOffset: clampNum($("translationSizeOffset").value, -10, 4, -2),
-    translationSizeFixed: clampNum($("translationSizeFixed").value, 10, 36, 16),
-    translationColorMode: $("translationColorMode").value === "custom" ? "custom" : "auto",
-    translationColor: $("translationColor").value || "#ffffff",
+    translationSizePercent: clampNum($("translationSizePercent").value, 30, 150, 75),
+    translationColorMode: $("translationColorMode").value === "auto" ? "auto" : "custom",
+    translationColor: ($("translationColor").value || "#ffffaa").toLowerCase(),
     translationOpacity: clampNum($("translationOpacity").value, 40, 100, 85),
     cacheEnabled: $("cacheEnabled").checked,
     cacheMaxKB: readCacheMaxKB(),
@@ -155,9 +167,10 @@ function readForm() {
 
 function autoDescribeModel(id) {
   const low = (id || "").toLowerCase();
-  if (low === "gemini-3-flash-preview") return "پیشنهادی ★ — بهترین کیفیت ترجمه و درک استعاره (تایم‌اوت ۳۰ ثانیه)";
-  if (low.includes("flash-lite")) return "سریع‌ترین گزینه — تعادل عالی سرعت و دقت برای ترجمهٔ روان";
-  if (low.includes("flash")) return "سریع و متعادل در سرعت و کیفیت ادبی";
+  if (low === "gemini-flash-lite-latest") return "پیشنهادی ★ — بهترین تعادل سرعت بالا و دقت ترجمه برای پخش زنده";
+  if (low === "gemini-3-flash-preview") return "کیفیت ادبی و درک استعارهٔ بسیار خوب؛ کمی کندتر از Flash-Lite";
+  if (low.includes("flash-lite")) return "سریع و کم‌تأخیر — تعادل عالی سرعت و دقت برای ترجمهٔ روان";
+  if (low.includes("flash")) return "مدل عمومی Flash — سریع و متعادل در کیفیت ترجمه";
   if (low.includes("20b") || low.includes("mini") || low.includes("nano") || low.includes("8b")) {
     return "مدل سبک با پاسخ‌گویی سریع و مصرف سهمیهٔ پایین";
   }
@@ -310,6 +323,7 @@ function renderModelList() {
 }
 
 function openDropdown() {
+  closeLangDropdown();
   filterText = "";
   focusedIdx = -1;
   $("modelSearch").value = "";
@@ -337,17 +351,110 @@ function selectModel(modelId) {
   debounceSave();
 }
 
+/* ---------------- لیست کشویی جستجوپذیر زبان مقصد ---------------- */
+
+function findLang(code) {
+  return ALL_LANGS.find((l) => l.code === code) || ALL_LANGS[0];
+}
+
+function updateLangTrigger() {
+  const l = findLang(selectedLang);
+  $("langTriggerLabel").textContent = l.nameFa;
+  $("langTriggerSub").textContent = l.nameEn + " · " + l.code;
+}
+
+function getFilteredLangs() {
+  const q = langFilterText.trim().toLowerCase();
+  if (!q) return ALL_LANGS;
+  return ALL_LANGS.filter((l) =>
+    l.nameFa.toLowerCase().includes(q) ||
+    l.nameEn.toLowerCase().includes(q) ||
+    l.native.toLowerCase().includes(q) ||
+    l.code.toLowerCase().includes(q)
+  );
+}
+
+function renderLangList() {
+  const listEl = $("langList");
+  listEl.innerHTML = "";
+  const items = getFilteredLangs();
+  if (!items.length) {
+    const empty = document.createElement("div");
+    empty.className = "combo-empty";
+    empty.textContent = "زبانی با این عبارت پیدا نشد";
+    listEl.appendChild(empty);
+    return;
+  }
+  if (langFocusedIdx >= items.length) langFocusedIdx = items.length - 1;
+  items.forEach((l, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "combo-item" + (l.code === selectedLang ? " active" : "") + (idx === langFocusedIdx ? " focused" : "");
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", l.code === selectedLang ? "true" : "false");
+
+    const top = document.createElement("div");
+    top.className = "combo-item-top";
+
+    const faSpan = document.createElement("span");
+    faSpan.textContent = l.nameFa + (l.native !== l.nameFa ? " — " + l.native : "");
+    faSpan.style.fontWeight = "600";
+    faSpan.style.color = "#fff";
+    top.appendChild(faSpan);
+
+    const codeSpan = document.createElement("span");
+    codeSpan.className = "combo-item-id";
+    codeSpan.style.fontSize = "0.78em";
+    codeSpan.style.color = "#9e9e9e";
+    codeSpan.textContent = l.nameEn + " (" + l.code + ")";
+    top.appendChild(codeSpan);
+
+    btn.appendChild(top);
+    btn.addEventListener("click", () => selectLang(l.code));
+    listEl.appendChild(btn);
+  });
+}
+
+function openLangDropdown() {
+  closeDropdown();
+  langFilterText = "";
+  langFocusedIdx = -1;
+  $("langSearch").value = "";
+  isLangDropdownOpen = true;
+  renderLangList();
+  $("langDropdown").classList.remove("hidden");
+  $("langTrigger").setAttribute("aria-expanded", "true");
+  setTimeout(() => $("langSearch").focus(), 10);
+}
+
+function closeLangDropdown() {
+  isLangDropdownOpen = false;
+  langFocusedIdx = -1;
+  $("langDropdown").classList.add("hidden");
+  $("langTrigger").setAttribute("aria-expanded", "false");
+}
+
+function selectLang(code) {
+  selectedLang = code || "fa";
+  closeLangDropdown();
+  updateLangTrigger();
+  debounceSave();
+}
+
+/* ---------------- ظاهر و پیش‌نمایش زنده ---------------- */
+
 function syncAppearanceUI() {
   const fontVal = $("translationFont").value;
   $("translationFontCustomField").classList.toggle("hidden", fontVal !== "custom");
+  $("spotifyFontHint").classList.toggle("hidden", fontVal !== "spotify");
 
-  const sizeMode = $("translationSizeMode").value;
-  $("sizeOffsetField").classList.toggle("hidden", sizeMode !== "relative");
-  $("sizeFixedField").classList.toggle("hidden", sizeMode !== "fixed");
+  const pct = clampNum($("translationSizePercent").value, 30, 150, 75);
+  $("sizePercentVal").textContent = pct + "%";
 
   const colorMode = $("translationColorMode").value;
   $("customColorField").classList.toggle("hidden", colorMode !== "custom");
-  $("translationColorHex").textContent = ($("translationColor").value || "#ffffff").toUpperCase();
+  const colorHex = ($("translationColor").value || "#ffffaa").toUpperCase();
+  $("translationColorHex").textContent = colorHex;
 
   const opacity = clampNum($("translationOpacity").value, 40, 100, 85);
   $("opacityVal").textContent = opacity + "%";
@@ -358,21 +465,18 @@ function syncAppearanceUI() {
     fontStack = customName ? `"${customName}", ${FONT_STACKS.spotify}` : FONT_STACKS.spotify;
   }
 
-  let fontSize = "calc(1em - 2pt)";
-  if (sizeMode === "fixed") {
-    fontSize = clampNum($("translationSizeFixed").value, 10, 36, 16) + "px";
-  } else {
-    const off = clampNum($("translationSizeOffset").value, -10, 4, -2);
-    fontSize = off === 0 ? "1em" : (off > 0 ? `calc(1em + ${off}pt)` : `max(11px, calc(1em - ${Math.abs(off)}pt))`);
-  }
-
-  const color = colorMode === "custom" ? ($("translationColor").value || "#ffffff") : "inherit";
-  [$("previewTrActive"), $("previewTrInactive")].forEach((el) => {
-    el.style.fontFamily = fontStack;
-    el.style.fontSize = fontSize;
-    el.style.color = color;
-    el.style.opacity = String(opacity / 100);
+  const color = colorMode === "custom" ? ($("translationColor").value || "#ffffaa") : "#ffffff";
+  [$("previewTrCard"), $("previewTrFull")].forEach((el) => {
+    if (!el) return;
+    el.style.setProperty("font-family", fontStack, "important");
+    el.style.setProperty("font-size", pct + "%", "important");
+    el.style.setProperty("color", color, "important");
+    el.style.setProperty("opacity", String(opacity / 100), "important");
   });
+
+  const cardPx = Math.round(24 * pct) / 100;
+  const fullPx = Math.round(36 * pct) / 100;
+  $("previewMeta").textContent = `Card: 24px → ${cardPx}px (${pct}%)  |  Fullscreen: 36px → ${fullPx}px (${pct}%)  |  Color: ${colorMode === "custom" ? colorHex : "auto"}`;
 }
 
 async function autoLoadModelsOnce(providerId, apiKey, baseUrl) {
@@ -384,7 +488,7 @@ async function autoLoadModelsOnce(providerId, apiKey, baseUrl) {
       return;
     }
   } else if (!key) {
-    $("modelStatusHint").textContent = "پس از واردکردن کلید API، فهرست مدل‌های فیلترشده به‌صورت خودکار بارگیری می‌شود.";
+    $("modelStatusHint").textContent = "پس از واردکردن کلید API، فهرست مدل‌های فعال به‌صورت خودکار بارگیری می‌شود.";
     return;
   }
 
@@ -416,7 +520,7 @@ async function autoLoadModelsOnce(providerId, apiKey, baseUrl) {
       if (isDropdownOpen) renderModelList();
       $("modelStatusHint").textContent =
         (r.fromCache ? "فهرست آماده از کش — " : "فهرست مدل‌ها خودکار به‌روز شد — ") +
-        currentModels.length + (providerId === "custom" ? " مدل محلی" : " مدل عمومی سازگار");
+        currentModels.length + (providerId === "custom" ? " مدل محلی" : " مدل عمومی");
     } else if (r && !r.ok) {
       delete lastAutoFetchKey[providerId];
       $("modelStatusHint").textContent = providerId === "custom"
@@ -451,19 +555,21 @@ function applySettingsToForm() {
   const safeProv = PROVIDERS[settings.provider] ? settings.provider : "gemini";
   $("provider").value = safeProv;
   $("baseUrl").value = settings.baseUrl || "http://127.0.0.1:8080/v1";
-  $("targetLang").value = settings.targetLang || "fa";
 
-  const safeStyle = settings.style === "balanced" ? "balanced" : "poetic";
+  selectedLang = ALL_LANGS.some((l) => l.code === settings.targetLang) ? settings.targetLang : "fa";
+  updateLangTrigger();
+
+  const safeStyle = (settings.style === "balanced" || settings.style === "literal") ? settings.style : "poetic";
   const styleEl = document.querySelector("input[name='style'][value='" + safeStyle + "']");
   if (styleEl) styleEl.checked = true;
 
   $("translationFont").value = settings.translationFont || "spotify";
   $("translationFontCustom").value = settings.translationFontCustom || "";
-  $("translationSizeMode").value = settings.translationSizeMode === "fixed" ? "fixed" : "relative";
-  $("translationSizeOffset").value = String(clampNum(settings.translationSizeOffset, -10, 4, -2));
-  $("translationSizeFixed").value = String(clampNum(settings.translationSizeFixed, 10, 36, 16));
-  $("translationColorMode").value = settings.translationColorMode === "custom" ? "custom" : "auto";
-  $("translationColor").value = settings.translationColor || "#ffffff";
+  const pct = clampNum(settings.translationSizePercent, 30, 150, 75);
+  $("translationSizePercent").value = String(pct);
+  $("translationSizePercentRange").value = String(pct);
+  $("translationColorMode").value = settings.translationColorMode === "auto" ? "auto" : "custom";
+  $("translationColor").value = (settings.translationColor || "#ffffaa").toLowerCase();
   $("translationOpacity").value = String(clampNum(settings.translationOpacity, 40, 100, 85));
 
   $("cacheEnabled").checked = settings.cacheEnabled !== false;
@@ -570,12 +676,32 @@ async function init() {
     }
   });
 
-  ["targetLang", "cacheEnabled", "cacheMaxValue", "lrclibEnabled", "neteaseEnabled", "kugouEnabled", "lyricsOvhEnabled"].forEach((id) => {
+  ["cacheEnabled", "cacheMaxValue", "lrclibEnabled", "neteaseEnabled", "kugouEnabled", "lyricsOvhEnabled"].forEach((id) => {
     $(id).addEventListener("input", debounceSave);
     $(id).addEventListener("change", debounceSave);
   });
 
-  ["translationFont", "translationFontCustom", "translationSizeMode", "translationSizeOffset", "translationSizeFixed", "translationColorMode", "translationColor", "translationOpacity"].forEach((id) => {
+  // همگام‌سازی اسلایدر و کادر عدد درصد اندازه
+  $("translationSizePercentRange").addEventListener("input", () => {
+    $("translationSizePercent").value = $("translationSizePercentRange").value;
+    syncAppearanceUI();
+    debounceSave();
+  });
+  $("translationSizePercent").addEventListener("input", () => {
+    const val = clampNum($("translationSizePercent").value, 30, 150, 75);
+    $("translationSizePercentRange").value = String(val);
+    syncAppearanceUI();
+    debounceSave();
+  });
+  $("translationSizePercent").addEventListener("change", () => {
+    const val = clampNum($("translationSizePercent").value, 30, 150, 75);
+    $("translationSizePercent").value = String(val);
+    $("translationSizePercentRange").value = String(val);
+    syncAppearanceUI();
+    debounceSave();
+  });
+
+  ["translationFont", "translationFontCustom", "translationColorMode", "translationColor", "translationOpacity"].forEach((id) => {
     $(id).addEventListener("input", () => { syncAppearanceUI(); debounceSave(); });
     $(id).addEventListener("change", () => { syncAppearanceUI(); debounceSave(); });
   });
@@ -595,6 +721,7 @@ async function init() {
     el.addEventListener("change", debounceSave);
   });
 
+  /* لیست کشویی مدل */
   $("modelTrigger").addEventListener("click", (e) => {
     e.preventDefault();
     if (isDropdownOpen) closeDropdown();
@@ -637,9 +764,52 @@ async function init() {
     }
   });
 
+  /* لیست کشویی زبان مقصد */
+  $("langTrigger").addEventListener("click", (e) => {
+    e.preventDefault();
+    if (isLangDropdownOpen) closeLangDropdown();
+    else openLangDropdown();
+  });
+
+  $("langSearch").addEventListener("input", () => {
+    langFilterText = $("langSearch").value;
+    langFocusedIdx = 0;
+    renderLangList();
+  });
+
+  $("langSearch").addEventListener("keydown", (e) => {
+    const items = getFilteredLangs();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeLangDropdown();
+      $("langTrigger").focus();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (items.length) {
+        langFocusedIdx = (langFocusedIdx + 1) % items.length;
+        renderLangList();
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (items.length) {
+        langFocusedIdx = langFocusedIdx <= 0 ? items.length - 1 : langFocusedIdx - 1;
+        renderLangList();
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (items.length && langFocusedIdx >= 0 && items[langFocusedIdx]) {
+        selectLang(items[langFocusedIdx].code);
+      } else if (items.length === 1) {
+        selectLang(items[0].code);
+      }
+    }
+  });
+
   document.addEventListener("click", (e) => {
     const combo = $("modelCombo");
     if (combo && !combo.contains(e.target)) closeDropdown();
+    const lcombo = $("langCombo");
+    if (lcombo && !lcombo.contains(e.target)) closeLangDropdown();
   });
 
   $("toggleKey").addEventListener("click", () => {

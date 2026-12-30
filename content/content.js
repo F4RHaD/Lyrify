@@ -422,21 +422,15 @@
       fontVal = TR_FONT_STACKS[fontMode];
     }
 
-    let sizeVal = "max(11px, calc(1em - 2pt))";
-    if (cfg.translationSizeMode === "fixed") {
-      const px = Math.max(10, Math.min(36, Math.round(Number(cfg.translationSizeFixed) || 16)));
-      sizeVal = px + "px";
-    } else {
-      const rawOff = cfg.translationSizeOffset;
-      const off = (rawOff === undefined || rawOff === null || rawOff === "" || isNaN(Number(rawOff)))
-        ? -2
-        : Math.max(-10, Math.min(4, Math.round(Number(rawOff))));
-      sizeVal = off === 0 ? "1em" : (off > 0 ? `calc(1em + ${off}pt)` : `max(11px, calc(1em - ${Math.abs(off)}pt))`);
-    }
+    const pctRaw = Number(cfg.translationSizePercent);
+    const pct = (cfg.translationSizePercent === undefined || cfg.translationSizePercent === null || cfg.translationSizePercent === "" || isNaN(pctRaw))
+      ? 75
+      : Math.max(30, Math.min(150, Math.round(pctRaw)));
+    const sizeVal = pct + "%";
 
-    const colorVal = (cfg.translationColorMode === "custom" && cfg.translationColor)
-      ? String(cfg.translationColor).trim()
-      : "inherit";
+    const colorVal = (cfg.translationColorMode === "auto")
+      ? "inherit"
+      : (String(cfg.translationColor || "#ffffaa").trim() || "#ffffaa");
 
     const opRaw = Number(cfg.translationOpacity);
     const op = isNaN(opRaw) ? 85 : Math.max(40, Math.min(100, Math.round(opRaw)));

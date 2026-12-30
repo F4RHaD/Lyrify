@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Lyrify",
-  "version": "1.1.29",
-  "description": "ترجمهٔ شاعرانهٔ متن آهنگ‌ها به فارسی، دقیقاً زیر خط اصلی، داخل پنل لایریک اسپاتیفای — با مدل‌های زبانی آنلاین/آفلاین و کش هوشمند",
+  "version": "1.1.30",
+  "description": "ترجمهٔ شاعرانهٔ متن آهنگ‌ها به فارسی و بیش از ۱۱۰ زبان، دقیقاً زیر خط اصلی، داخل پنل لایریک اسپاتیفای — با مدل‌های زبانی آنلاین/آفلاین و کش هوشمند",
   "author": "Lyrify",
   "permissions": [
     "storage",
@@ -21,7 +21,7 @@
     "http://localhost/*"
   ],
   "background": {
-    "scripts": ["background.js"],
+    "scripts": ["shared/languages.js", "background.js"],
     "persistent": true
   },
   "content_scripts": [

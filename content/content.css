@@ -4,8 +4,8 @@
 
 :root {
   --lyrify-tr-font: inherit;
-  --lyrify-tr-size: max(11px, calc(1em - 2pt));
-  --lyrify-tr-color: inherit;
+  --lyrify-tr-size: 75%;
+  --lyrify-tr-color: #ffffaa;
   --lyrify-tr-opacity: 0.85;
 }
 
@@ -18,12 +18,12 @@
   unicode-bidi: isolate;
   text-align: left;
   font-family: var(--lyrify-tr-font, inherit);
-  font-size: var(--lyrify-tr-size, max(11px, calc(1em - 2pt)));
+  font-size: var(--lyrify-tr-size, 75%);
   font-weight: 500;
   line-height: 1.42;
   margin-top: 0.22em;
   opacity: var(--lyrify-tr-opacity, 0.85);
-  color: var(--lyrify-tr-color, inherit);
+  color: var(--lyrify-tr-color, #ffffaa);
   user-select: text;
   -webkit-user-select: text;
   cursor: text;
@@ -494,14 +494,14 @@
 
 .lyrify-line-item .fal-translation {
   font-family: var(--lyrify-tr-font, inherit) !important;
-  font-size: var(--lyrify-tr-size, max(11px, calc(1em - 2pt))) !important;
+  font-size: var(--lyrify-tr-size, 75%) !important;
   font-weight: 500 !important;
   line-height: 1.42 !important;
-  margin-top: 5px !important;
+  margin-top: 0.22em !important;
   direction: rtl !important;
   unicode-bidi: isolate !important;
   text-align: left !important;
-  color: var(--lyrify-tr-color, inherit) !important;
+  color: var(--lyrify-tr-color, #ffffaa) !important;
   opacity: var(--lyrify-tr-opacity, 0.85) !important;
 }
 
@@ -654,14 +654,14 @@
 
 #lyrify-full-view .lyrify-full-line .fal-translation {
   font-family: var(--lyrify-tr-font, inherit) !important;
-  font-size: var(--lyrify-tr-size, max(11px, calc(1em - 2pt))) !important;
+  font-size: var(--lyrify-tr-size, 75%) !important;
   font-weight: 500 !important;
   line-height: 1.42 !important;
-  margin-top: 6px !important;
+  margin-top: 0.22em !important;
   direction: rtl !important;
   unicode-bidi: isolate !important;
   text-align: left !important;
-  color: var(--lyrify-tr-color, inherit) !important;
+  color: var(--lyrify-tr-color, #ffffaa) !important;
   opacity: var(--lyrify-tr-opacity, 0.85) !important;
 }
 

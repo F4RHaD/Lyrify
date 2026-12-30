@@ -11,7 +11,7 @@ const api = (typeof browser !== "undefined") ? browser : chrome;
 
 const SECRETS_KEY = "apiSecretsV1";
 const CACHE_KEY = "faCacheV1";
-const MODEL_CACHE_KEY = "modelListCacheV1";
+const MODEL_CACHE_KEY = "modelListCacheV2";
 const MODEL_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // ۱۲ ساعت
 
 const DEFAULTS = {
@@ -20,14 +20,12 @@ const DEFAULTS = {
   model: "",               // خالی = مدل پیشنهادی همان پرووایدر
   baseUrl: "http://127.0.0.1:8080/v1", // فقط برای سرور محلی/آفلاین (custom)
   targetLang: "fa",        // زبان مقصد ترجمه
-  style: "poetic",         // poetic | balanced
+  style: "poetic",         // poetic | balanced | literal
   translationFont: "spotify",       // spotify | vazirmatn | noto | system | custom
   translationFontCustom: "",        // نام فونت دلخواه
-  translationSizeMode: "relative",  // relative | fixed
-  translationSizeOffset: -2,        // پوینت نسبت به خط اصلی (پیش‌فرض ۲ پوینت کوچک‌تر)
-  translationSizeFixed: 16,         // اندازهٔ ثابت (پیکسل)
-  translationColorMode: "auto",     // auto | custom
-  translationColor: "#ffffff",      // رنگ دلخواه ترجمه
+  translationSizePercent: 75,       // درصد نسبت به اندازهٔ خط اصلی (۳۰٪ تا ۱۵۰٪، پیش‌فرض ۷۵٪)
+  translationColorMode: "custom",   // auto | custom
+  translationColor: "#ffffaa",      // رنگ پیش‌فرض ترجمه (#FFFFAA)
   translationOpacity: 85,           // شفافیت (٪)
   cacheEnabled: true,
   cacheMaxKB: 2048,        // حداکثر حجم کش بر حسب کیلوبایت (پیش‌فرض ۲ مگابایت)
@@ -46,7 +44,7 @@ const PUBLIC_SETTING_KEYS = [
   "enabled", "provider", "model", "modelsByProvider", "baseUrl",
   "targetLang", "style",
   "translationFont", "translationFontCustom",
-  "translationSizeMode", "translationSizeOffset", "translationSizeFixed",
+  "translationSizePercent",
   "translationColorMode", "translationColor", "translationOpacity",
   "cacheEnabled", "cacheMaxKB",
   "lrclibEnabled", "neteaseEnabled", "kugouEnabled", "lyricsOvhEnabled"
@@ -58,16 +56,22 @@ const PROVIDERS = {
     base: "https://generativelanguage.googleapis.com/v1beta/openai",
     requiresKey: true,
     models: [
-      "gemini-3-flash-preview",
       "gemini-flash-lite-latest",
+      "gemini-3-flash-preview",
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash",
       "gemini-3.5-flash-lite",
       "gemini-flash-latest"
     ],
     modelMeta: {
-      "gemini-3-flash-preview": { desc: "پیشنهادی ★ — بهترین کیفیت ادبی، دقت معنایی و حفظ لحن ترانه (در تست واقعی)", recommended: true },
-      "gemini-flash-lite-latest": { desc: "سریع‌ترین گزینه — مناسب زمانی که سرعت اولویت اول است" },
+      "gemini-flash-lite-latest": { desc: "پیشنهادی ★ — بهترین تعادل سرعت بالا و دقت ترجمه برای پخش زنده", recommended: true },
+      "gemini-3-flash-preview": { desc: "کیفیت ادبی و درک استعارهٔ بسیار خوب؛ کمی کندتر از Flash-Lite" },
+      "gemini-3.8-flash": { desc: "نسل جدید Flash با سرعت و دقت بالا" },
+      "gemini-3.6-flash": { desc: "مدل عمومی Flash نسل ۳.۶" },
+      "gemini-3.5-flash": { desc: "مدل عمومی Flash نسل ۳.۵، متعادل در سرعت و کیفیت" },
       "gemini-3.5-flash-lite": { desc: "مدل سبک و سریع نسل ۳.۵ با مصرف سهمیهٔ پایین" },
-      "gemini-flash-latest": { desc: "آخرین نسخهٔ Flash استاندارد — متعادل بین سرعت و عمق" }
+      "gemini-flash-latest": { desc: "آخرین نسخهٔ Flash استاندارد Google" }
     }
   },
   groq: {
@@ -94,16 +98,20 @@ const PROVIDERS = {
   }
 };
 
-const LANG_NAMES = {
+const FALLBACK_LANG_NAMES = {
   fa: "Persian (Farsi)", en: "English", ar: "Arabic", tr: "Turkish", fr: "French",
   de: "German", es: "Spanish", it: "Italian", pt: "Portuguese", ru: "Russian",
   ja: "Japanese", ko: "Korean", zh: "Chinese (Mandarin)", hi: "Hindi", ur: "Urdu",
   ku: "Kurdish (Sorani)"
 };
+const LANG_NAMES = (typeof globalThis !== "undefined" && globalThis.LyrifyLangs && globalThis.LyrifyLangs.LANG_NAMES)
+  ? globalThis.LyrifyLangs.LANG_NAMES
+  : FALLBACK_LANG_NAMES;
 
 const STYLE_RULES = {
   poetic: "Prioritize a natural, lyrical, poetic rendering that sings well in the target language. Beauty and emotional force over strict literalism — but never sacrifice the meaning.",
-  balanced: "Balance fidelity and fluency: stay close to the original meaning while keeping the translation natural and readable."
+  balanced: "Balance fidelity and fluency: stay close to the original meaning while keeping the translation natural and readable.",
+  literal: "Translate each line closely and faithfully to the original wording and structure, keeping phrasing clear and accurate in the target language."
 };
 
 const ERR_FA = {
@@ -331,13 +339,12 @@ function sanitizePublicSettings(raw) {
   const allowedFonts = new Set(["spotify", "vazirmatn", "noto", "system", "custom"]);
   if (!allowedFonts.has(s.translationFont)) s.translationFont = "spotify";
   s.translationFontCustom = typeof s.translationFontCustom === "string" ? s.translationFontCustom.trim().slice(0, 120) : "";
-  s.translationSizeMode = s.translationSizeMode === "fixed" ? "fixed" : "relative";
-  s.translationSizeOffset = isNaN(Number(s.translationSizeOffset)) ? -2 : Math.max(-10, Math.min(4, Math.round(Number(s.translationSizeOffset))));
-  s.translationSizeFixed = isNaN(Number(s.translationSizeFixed)) ? 16 : Math.max(10, Math.min(36, Math.round(Number(s.translationSizeFixed))));
-  s.translationColorMode = s.translationColorMode === "custom" ? "custom" : "auto";
+  const pctRaw = Number(s.translationSizePercent);
+  s.translationSizePercent = isNaN(pctRaw) ? DEFAULTS.translationSizePercent : Math.max(30, Math.min(150, Math.round(pctRaw)));
+  s.translationColorMode = s.translationColorMode === "auto" ? "auto" : "custom";
   s.translationColor = (typeof s.translationColor === "string" && /^#[0-9a-f]{6}$/i.test(s.translationColor.trim()))
-    ? s.translationColor.trim()
-    : "#ffffff";
+    ? s.translationColor.trim().toLowerCase()
+    : DEFAULTS.translationColor;
   s.translationOpacity = isNaN(Number(s.translationOpacity)) ? 85 : Math.max(40, Math.min(100, Math.round(Number(s.translationOpacity))));
 
   s.cacheEnabled = s.cacheEnabled !== false;
@@ -1252,10 +1259,9 @@ function isAllowedModel(providerId, id) {
     if (!low.startsWith("gemini-")) return false;
     // حذف نسل‌های قدیمی/بازنشسته (1.x و 2.x از جمله 2.5)
     if (/^gemini-(?:1|2)(?:\.|-|$)/.test(low)) return false;
-    // حذف مدل‌های تخصصی یا تاریخ‌دارِ شلوغ
-    if (/(?:-\d{3}$|-\d{2}-\d{2}$|-exp(?:-|$)|-pro(?:-|$)|vision)/.test(low)) return false;
-    // فقط مدل‌های عمومی flash، flash-lite و preview عمومی
-    return /(flash|lite|preview|latest)/.test(low);
+    // حذف فقط مدل‌های غیرمتنی/تخصصی/تصویر/صدا و اسنپ‌شات‌های تاریخ‌دار تکراری؛ مدل‌های عمومی 3.x و 4.x (مثل 3.5، 3.6، 3.7، 3.8 و flash/lite/preview/latest) نمایش داده می‌شوند
+    if (/(?:-\d{3}$|-\d{2}-\d{2}$|vision)/.test(low)) return false;
+    return true;
   }
 
   if (providerId === "groq") {
@@ -1273,12 +1279,17 @@ function isAllowedModel(providerId, id) {
 function modelRank(providerId, id) {
   const low = id.toLowerCase();
   if (providerId === "gemini") {
-    if (low === "gemini-3-flash-preview") return 0;
-    if (low === "gemini-flash-lite-latest") return 1;
-    if (low === "gemini-3.5-flash-lite") return 2;
-    if (low === "gemini-flash-latest") return 3;
+    if (low === "gemini-flash-lite-latest") return 0;
+    if (low === "gemini-3-flash-preview") return 1;
+    if (low === "gemini-3.8-flash") return 2;
+    if (low === "gemini-3.7-flash") return 3;
+    if (low === "gemini-3.6-flash") return 4;
+    if (low === "gemini-3.5-flash") return 5;
+    if (low === "gemini-3.5-flash-lite") return 6;
+    if (low === "gemini-flash-latest") return 7;
     if (low.includes("flash-lite")) return 10;
     if (low.includes("flash")) return 20;
+    if (low.includes("helium")) return 25;
     return 30;
   }
   if (providerId === "groq") {
