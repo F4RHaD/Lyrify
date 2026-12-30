@@ -6,12 +6,14 @@ const $ = (id) => document.getElementById(id);
 
 const KEY_HINTS = {
   gemini: "کلید رایگان از aistudio.google.com/apikey",
-  groq: "کلید رایگان از console.groq.com/keys (پلن رایگان کافی است)"
+  groq: "کلید رایگان از console.groq.com/keys (پلن رایگان کافی است)",
+  custom: "برای سرور محلی/آفلاین معمولاً خالی است (در صورت نیاز سرور، توکن آن را وارد کن)"
 };
 
 const KEY_PLACEHOLDERS = {
   gemini: "مثلاً AIza...",
-  groq: "مثلاً gsk_..."
+  groq: "مثلاً gsk_...",
+  custom: "اختیاری (معمولاً خالی)"
 };
 
 const FONT_STACKS = {
@@ -24,6 +26,7 @@ const FONT_STACKS = {
 let PROVIDERS = {};
 let settings = {};
 let saveTimer = 0;
+let saveBarTimer = 0;
 let autoFetchTimer = 0;
 let currentProvider = "";
 let selectedModel = "";
@@ -32,7 +35,7 @@ let filterText = "";
 let isDropdownOpen = false;
 let focusedIdx = -1;
 let prevCacheUnit = "MB";
-let lastAutoFetchKey = {};  // provider -> keyHash برای جلوگیری از درخواست تکراری
+let lastAutoFetchKey = {};  // provider -> signature برای جلوگیری از درخواست تکراری
 
 function sendMessage(msg) {
   try {
@@ -41,18 +44,46 @@ function sendMessage(msg) {
   } catch (e) { return Promise.reject(e); }
 }
 
+function showSaveBar(text, isError) {
+  const bar = $("saveBar");
+  if (!bar) return;
+  clearTimeout(saveBarTimer);
+  bar.textContent = text;
+  bar.classList.toggle("error", !!isError);
+  bar.classList.add("show");
+  saveBarTimer = setTimeout(() => {
+    bar.classList.remove("show");
+  }, isError ? 3800 : 1400);
+}
+
+function isLoopbackUrlClient(raw) {
+  try {
+    const u = new URL(String(raw || "").trim());
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    if (u.username || u.password || u.search || u.hash) return false;
+    const h = u.hostname.toLowerCase();
+    return h === "127.0.0.1" || h === "localhost" || h === "[::1]";
+  } catch (e) {
+    return false;
+  }
+}
+
 function debounceSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     const patch = readForm();
     try {
       const r = await sendMessage({ type: "saveSettings", patch });
-      if (r && r.ok) settings = r.settings;
-    } catch (e) { /* ignore */ }
-    const bar = $("saveBar");
-    bar.classList.add("show");
-    setTimeout(() => bar.classList.remove("show"), 1200);
-    refreshCacheStats();
+      if (!r || !r.ok) {
+        showSaveBar("ذخیره نشد: " + ((r && r.error) || "خطای نامشخص"), true);
+        return;
+      }
+      settings = r.settings || settings;
+      showSaveBar("ذخیره شد", false);
+      refreshCacheStats();
+    } catch (e) {
+      showSaveBar("ذخیره نشد: " + String((e && e.message) || e), true);
+    }
   }, 400);
 }
 
@@ -89,10 +120,11 @@ function readForm() {
   const apiKey = $("apiKey").value.trim();
   const model = selectedModel.trim();
   const apiKeys = Object.assign({}, (settings && settings.apiKeys) || {});
-  apiKeys[p] = apiKey;
+  if (apiKey) apiKeys[p] = apiKey;
+  else delete apiKeys[p];
   const modelsByProvider = Object.assign({}, (settings && settings.modelsByProvider) || {});
   modelsByProvider[p] = model;
-  return {
+  const patch = {
     provider: p,
     apiKey,
     apiKeys,
@@ -115,12 +147,16 @@ function readForm() {
     kugouEnabled: $("kugouEnabled").checked,
     lyricsOvhEnabled: $("lyricsOvhEnabled").checked
   };
+  if (p === "custom") {
+    patch.baseUrl = $("baseUrl").value.trim();
+  }
+  return patch;
 }
 
 function autoDescribeModel(id) {
   const low = (id || "").toLowerCase();
-  if (low === "gemini-3-flash-preview") return "بهترین کیفیت ترجمه و درک استعاره؛ کمی کندتر (تایم‌اوت ۳۰+ ثانیه)";
-  if (low.includes("flash-lite")) return "سریع و کم‌تأخیر — بهترین تعادل سرعت و دقت برای ترجمهٔ روان";
+  if (low === "gemini-3-flash-preview") return "پیشنهادی ★ — بهترین کیفیت ترجمه و درک استعاره (تایم‌اوت ۳۰ ثانیه)";
+  if (low.includes("flash-lite")) return "سریع‌ترین گزینه — تعادل عالی سرعت و دقت برای ترجمهٔ روان";
   if (low.includes("flash")) return "سریع و متعادل در سرعت و کیفیت ادبی";
   if (low.includes("20b") || low.includes("mini") || low.includes("nano") || low.includes("8b")) {
     return "مدل سبک با پاسخ‌گویی سریع و مصرف سهمیهٔ پایین";
@@ -128,6 +164,7 @@ function autoDescribeModel(id) {
   if (low.includes("120b") || low.includes("70b") || low.includes("qwen")) {
     return "مدل قدرتمند با دقت ادبی و فارسی روان";
   }
+  if (currentProvider === "custom") return "مدل محلی/آفلاین روی سرور خودت";
   return "مدل عمومی آماده برای ترجمهٔ لایریک";
 }
 
@@ -146,11 +183,10 @@ function buildModelCatalog(providerId, extraIds) {
     out.push({
       id: clean,
       desc: meta.desc || autoDescribeModel(clean),
-      recommended: !!(meta.recommended || (idxHint === 0 && !Object.keys(metaMap).length))
+      recommended: !!(meta.recommended || (idxHint === 0 && !Object.keys(metaMap).length && providerId !== "custom"))
     });
   }
 
-  // اگر لیست زنده دریافت شده، ابتدا مدل‌های پیشنهادی/مرتب را نشان بده
   if (Array.isArray(extraIds) && extraIds.length) {
     extraIds.forEach((m, i) => addItem(m, i));
   } else {
@@ -168,16 +204,19 @@ function updateTriggerAndMeta() {
   const activeId = selectedModel || (rec ? rec.id : "");
   const matched = currentModels.find((m) => m.id === activeId);
 
-  $("modelTriggerId").textContent = activeId || "مدلی انتخاب نشده";
+  $("modelTriggerId").textContent = activeId || (currentProvider === "custom" ? "برای واردکردن مدل محلی کلیک کن" : "مدلی انتخاب نشده");
   $("modelTriggerBadge").classList.toggle("hidden", !(matched && matched.recommended));
 
   const box = $("modelMeta");
   box.innerHTML = "";
   const infoSpan = document.createElement("span");
   if (matched) {
-    infoSpan.textContent = (matched.recommended ? "پیشنهادی ★ — " : "") + matched.desc;
+    const needsPrefix = matched.recommended && !String(matched.desc || "").startsWith("پیشنهادی");
+    infoSpan.textContent = (needsPrefix ? "پیشنهادی ★ — " : "") + matched.desc;
   } else if (selectedModel) {
     infoSpan.textContent = autoDescribeModel(selectedModel);
+  } else if (currentProvider === "custom") {
+    infoSpan.textContent = "شناسهٔ مدل را از فهرست سرور محلی انتخاب کن یا در کادر جستجو تایپ و Enter بزن.";
   } else {
     infoSpan.textContent = "مدل مناسب را از فهرست بالا انتخاب کن.";
   }
@@ -209,7 +248,9 @@ function renderModelList() {
   if (!items.length) {
     const empty = document.createElement("div");
     empty.className = "combo-empty";
-    empty.textContent = "مدلی با این عبارت در فهرست پیدا نشد";
+    empty.textContent = q
+      ? "مدلی با این عبارت در فهرست پیدا نشد"
+      : (currentProvider === "custom" ? "هنوز مدلی از سرور محلی دریافت نشده — نام مدل را بالا تایپ کن." : "فهرست مدل‌ها خالی است");
     listEl.appendChild(empty);
 
     if (q) {
@@ -257,6 +298,15 @@ function renderModelList() {
     btn.addEventListener("click", () => selectModel(m.id));
     listEl.appendChild(btn);
   });
+
+  if (q && !items.some((m) => m.id.toLowerCase() === q.toLowerCase())) {
+    const customBtn = document.createElement("button");
+    customBtn.type = "button";
+    customBtn.className = "combo-item combo-custom-use";
+    customBtn.textContent = "استفاده از شناسهٔ دلخواه: " + q;
+    customBtn.addEventListener("click", () => selectModel(q));
+    listEl.appendChild(customBtn);
+  }
 }
 
 function openDropdown() {
@@ -302,7 +352,6 @@ function syncAppearanceUI() {
   const opacity = clampNum($("translationOpacity").value, 40, 100, 85);
   $("opacityVal").textContent = opacity + "%";
 
-  // پیش‌نمایش زنده
   let fontStack = FONT_STACKS[fontVal] || FONT_STACKS.spotify;
   if (fontVal === "custom") {
     const customName = $("translationFontCustom").value.trim().replace(/["';{}]/g, "");
@@ -326,48 +375,67 @@ function syncAppearanceUI() {
   });
 }
 
-async function autoLoadModelsOnce(providerId, apiKey) {
+async function autoLoadModelsOnce(providerId, apiKey, baseUrl) {
   const key = (apiKey || "").trim();
-  if (!key) {
+  const cleanUrl = (baseUrl || "").trim();
+  if (providerId === "custom") {
+    if (!cleanUrl || !isLoopbackUrlClient(cleanUrl)) {
+      $("modelStatusHint").textContent = "آدرس معتبر محلی (127.0.0.1 یا localhost) وارد کن تا مدل‌ها بررسی شوند.";
+      return;
+    }
+  } else if (!key) {
     $("modelStatusHint").textContent = "پس از واردکردن کلید API، فهرست مدل‌های فیلترشده به‌صورت خودکار بارگیری می‌شود.";
     return;
   }
-  const cacheSig = providerId + ":" + key.slice(-8) + ":" + key.length;
+
+  const cacheSig = providerId + ":" + cleanUrl + ":" + key.slice(-8) + ":" + key.length;
   if (lastAutoFetchKey[providerId] === cacheSig) return;
   lastAutoFetchKey[providerId] = cacheSig;
 
-  $("modelStatusHint").textContent = "در حال بررسی فهرست مدل‌های سازگار…";
+  $("modelStatusHint").textContent = providerId === "custom"
+    ? "در حال بررسی مدل‌های سرور محلی…"
+    : "در حال بررسی فهرست مدل‌های سازگار…";
   try {
-    const r = await sendMessage({ type: "models", provider: providerId, apiKey: key, force: false });
+    const payload = { type: "models", provider: providerId, apiKey: key, force: false };
+    if (providerId === "custom") payload.baseUrl = cleanUrl;
+    const r = await sendMessage(payload);
     if (providerId !== currentProvider) return;
     if (r && r.ok && Array.isArray(r.models) && r.models.length) {
       currentModels = buildModelCatalog(providerId, r.models);
-      if (selectedModel && !currentModels.some((m) => m.id === selectedModel)) {
-        // اگر مدل قبلی در لیست نیست (مثلاً بازنشسته شده)، به مدل پیشنهادی سوییچ کن
+      if (providerId !== "custom" && selectedModel && !currentModels.some((m) => m.id === selectedModel)) {
         const rec = findRecommendedModel();
         if (rec) {
           selectedModel = rec.id;
           debounceSave();
         }
+      } else if (providerId === "custom" && !selectedModel && currentModels[0]) {
+        selectedModel = currentModels[0].id;
+        debounceSave();
       }
       updateTriggerAndMeta();
       if (isDropdownOpen) renderModelList();
       $("modelStatusHint").textContent =
         (r.fromCache ? "فهرست آماده از کش — " : "فهرست مدل‌ها خودکار به‌روز شد — ") +
-        currentModels.length + " مدل عمومی سازگار";
+        currentModels.length + (providerId === "custom" ? " مدل محلی" : " مدل عمومی سازگار");
     } else if (r && !r.ok) {
       delete lastAutoFetchKey[providerId];
-      $("modelStatusHint").textContent = "فهرست پیش‌فرض نمایش داده می‌شود (" + (r.error || "خطای ارتباط") + ")";
+      $("modelStatusHint").textContent = providerId === "custom"
+        ? "امکان دریافت مدل از سرور محلی نبود (" + (r.error || "سرور خاموش؟") + ") — می‌توانی شناسهٔ مدل را دستی وارد کنی."
+        : "فهرست پیش‌فرض نمایش داده می‌شود (" + (r.error || "خطای ارتباط") + ")";
+    } else if (providerId === "custom") {
+      $("modelStatusHint").textContent = "مدلی روی سرور محلی پیدا نشد — می‌توانی نام مدل را در کادر جستجو تایپ کنی.";
     }
   } catch (e) {
     delete lastAutoFetchKey[providerId];
-    $("modelStatusHint").textContent = "فهرست پیش‌فرض نمایش داده می‌شود.";
+    $("modelStatusHint").textContent = providerId === "custom"
+      ? "سرور محلی پاسخ نداد — می‌توانی شناسهٔ مدل را دستی وارد کنی."
+      : "فهرست پیش‌فرض نمایش داده می‌شود.";
   }
 }
 
-function scheduleAutoLoadModels(providerId, apiKey) {
+function scheduleAutoLoadModels(providerId, apiKey, baseUrl) {
   clearTimeout(autoFetchTimer);
-  autoFetchTimer = setTimeout(() => autoLoadModelsOnce(providerId, apiKey), 700);
+  autoFetchTimer = setTimeout(() => autoLoadModelsOnce(providerId, apiKey, baseUrl), 700);
 }
 
 function applySettingsToForm() {
@@ -382,6 +450,7 @@ function applySettingsToForm() {
   }
   const safeProv = PROVIDERS[settings.provider] ? settings.provider : "gemini";
   $("provider").value = safeProv;
+  $("baseUrl").value = settings.baseUrl || "http://127.0.0.1:8080/v1";
   $("targetLang").value = settings.targetLang || "fa";
 
   const safeStyle = settings.style === "balanced" ? "balanced" : "poetic";
@@ -412,7 +481,9 @@ function onProviderChange(shouldSave) {
   const p = $("provider").value;
   if (currentProvider && currentProvider !== p) {
     const keys = Object.assign({}, settings.apiKeys || {});
-    keys[currentProvider] = $("apiKey").value.trim();
+    const curVal = $("apiKey").value.trim();
+    if (curVal) keys[currentProvider] = curVal;
+    else delete keys[currentProvider];
     settings.apiKeys = keys;
     const models = Object.assign({}, settings.modelsByProvider || {});
     models[currentProvider] = selectedModel;
@@ -420,6 +491,7 @@ function onProviderChange(shouldSave) {
     if (shouldSave !== false) debounceSave();
   }
   currentProvider = p;
+  $("baseUrlField").classList.toggle("hidden", p !== "custom");
   $("keyHint").textContent = KEY_HINTS[p] || "";
   $("apiKey").placeholder = KEY_PLACEHOLDERS[p] || "کلید همین پرووایدر";
 
@@ -433,7 +505,7 @@ function onProviderChange(shouldSave) {
 
   closeDropdown();
   updateTriggerAndMeta();
-  autoLoadModelsOnce(p, savedKey);
+  autoLoadModelsOnce(p, savedKey, $("baseUrl").value);
 }
 
 function formatBytesFa(bytes) {
@@ -472,8 +544,12 @@ async function init() {
     o.textContent = PROVIDERS[k].label;
     sel.appendChild(o);
   });
-  const setRes = await sendMessage({ type: "settings" });
-  if (setRes && setRes.ok) settings = setRes.settings || {};
+  const setRes = await sendMessage({ type: "optionsGetSettings" });
+  if (setRes && setRes.ok) {
+    settings = setRes.settings || {};
+  } else {
+    showSaveBar("بارگیری تنظیمات ناموفق بود: " + ((setRes && setRes.error) || "خطا"), true);
+  }
   applySettingsToForm();
   refreshCacheStats();
 
@@ -484,7 +560,14 @@ async function init() {
 
   $("apiKey").addEventListener("input", () => {
     debounceSave();
-    scheduleAutoLoadModels($("provider").value, $("apiKey").value);
+    scheduleAutoLoadModels($("provider").value, $("apiKey").value, $("baseUrl").value);
+  });
+
+  $("baseUrl").addEventListener("input", () => {
+    debounceSave();
+    if ($("provider").value === "custom") {
+      scheduleAutoLoadModels("custom", $("apiKey").value, $("baseUrl").value);
+    }
   });
 
   ["targetLang", "cacheEnabled", "cacheMaxValue", "lrclibEnabled", "neteaseEnabled", "kugouEnabled", "lyricsOvhEnabled"].forEach((id) => {
@@ -512,7 +595,6 @@ async function init() {
     el.addEventListener("change", debounceSave);
   });
 
-  /* لیست کشویی جستجوپذیر مدل (بدون تغییر اشتباه مدل هنگام جستجو) */
   $("modelTrigger").addEventListener("click", (e) => {
     e.preventDefault();
     if (isDropdownOpen) closeDropdown();
@@ -567,6 +649,42 @@ async function init() {
     $("toggleKey").textContent = isPwd ? "پنهان" : "نمایش";
   });
 
+  /* حذف همهٔ کلیدهای API با تأیید درون‌صفحه‌ای (بدون window.confirm) */
+  $("clearKeysBtn").addEventListener("click", () => {
+    $("clearKeysStatus").textContent = "";
+    $("clearKeysConfirm").classList.remove("hidden");
+    $("clearKeysBtn").classList.add("hidden");
+  });
+
+  $("clearKeysNo").addEventListener("click", () => {
+    $("clearKeysConfirm").classList.add("hidden");
+    $("clearKeysBtn").classList.remove("hidden");
+  });
+
+  $("clearKeysYes").addEventListener("click", async () => {
+    $("clearKeysYes").disabled = true;
+    try {
+      const r = await sendMessage({ type: "clearApiKeys" });
+      if (!r || !r.ok) {
+        showSaveBar("حذف کلیدها ناموفق بود: " + ((r && r.error) || "خطا"), true);
+        return;
+      }
+      settings = r.settings || settings;
+      settings.apiKeys = {};
+      settings.apiKey = "";
+      $("apiKey").value = "";
+      lastAutoFetchKey = {};
+      $("clearKeysStatus").textContent = "همهٔ کلیدهای ذخیره‌شده حذف شدند.";
+      showSaveBar("همهٔ کلیدهای API حذف شدند", false);
+    } catch (e) {
+      showSaveBar("حذف کلیدها ناموفق بود: " + String((e && e.message) || e), true);
+    } finally {
+      $("clearKeysYes").disabled = false;
+      $("clearKeysConfirm").classList.add("hidden");
+      $("clearKeysBtn").classList.remove("hidden");
+    }
+  });
+
   $("testBtn").addEventListener("click", async () => {
     const btn = $("testBtn");
     const out = $("testOut");
@@ -575,7 +693,14 @@ async function init() {
     out.classList.remove("hidden", "ok", "bad");
     out.textContent = "در حال تماس با پرووایدر...";
     try {
-      await sendMessage({ type: "saveSettings", patch: readForm() });
+      const sr = await sendMessage({ type: "saveSettings", patch: readForm() });
+      if (!sr || !sr.ok) {
+        out.classList.add("bad");
+        out.textContent = "ذخیره نشد: " + ((sr && sr.error) || "خطای نامشخص");
+        showSaveBar("ذخیره نشد: " + ((sr && sr.error) || "خطای نامشخص"), true);
+        return;
+      }
+      settings = sr.settings || settings;
       const r = await sendMessage({ type: "test" });
       if (r && r.ok) {
         out.classList.add("ok");
@@ -597,9 +722,16 @@ async function init() {
 
   $("clearCache").addEventListener("click", async () => {
     try {
-      await sendMessage({ type: "clearCache" });
+      const r = await sendMessage({ type: "clearCache" });
+      if (!r || !r.ok) {
+        showSaveBar("پاک‌کردن کش ناموفق بود: " + ((r && r.error) || "خطا"), true);
+        return;
+      }
       refreshCacheStats();
-    } catch (e) { /* ignore */ }
+      showSaveBar("کش پاک شد", false);
+    } catch (e) {
+      showSaveBar("پاک‌کردن کش ناموفق بود: " + String((e && e.message) || e), true);
+    }
   });
 }
 

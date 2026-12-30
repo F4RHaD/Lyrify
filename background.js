@@ -1,7 +1,7 @@
 /* Lyrify
- * background.js: کش LRU، صف نرخ درخواست، ساخت پرامپت، و ارتباط با
- * Google Gemini و Groq (سازگار با OpenAI API).
- * منطق ترجمه فقط اینجاست؛ content script فقط DOM را هوک می‌کند.
+ * background.js: کش LRU، صف نرخ درخواست، ساخت پرامپت، اعتبارسنجی پیام‌ها،
+ * جداسازی کلیدهای API، و ارتباط با Google Gemini / Groq / سرور محلی (آفلاین).
+ * منطق ترجمه و دسترسی به کلیدها فقط اینجاست؛ content script فقط DOM را هوک می‌کند.
  */
 "use strict";
 
@@ -9,11 +9,16 @@ const api = (typeof browser !== "undefined") ? browser : chrome;
 
 /* ---------------- پیش‌فرض‌ها ---------------- */
 
+const SECRETS_KEY = "apiSecretsV1";
+const CACHE_KEY = "faCacheV1";
+const MODEL_CACHE_KEY = "modelListCacheV1";
+const MODEL_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // ۱۲ ساعت
+
 const DEFAULTS = {
   enabled: true,
-  provider: "gemini",      // gemini | groq
-  apiKey: "",
+  provider: "gemini",      // gemini | groq | custom
   model: "",               // خالی = مدل پیشنهادی همان پرووایدر
+  baseUrl: "http://127.0.0.1:8080/v1", // فقط برای سرور محلی/آفلاین (custom)
   targetLang: "fa",        // زبان مقصد ترجمه
   style: "poetic",         // poetic | balanced
   translationFont: "spotify",       // spotify | vazirmatn | noto | system | custom
@@ -32,24 +37,35 @@ const DEFAULTS = {
   lyricsOvhEnabled: true,
   minIntervalMs: 600,      // فاصلهٔ حداقلی بین درخواست‌ها (تنظیم داخلی)
   backoffMs: 1200,         // مکث اولیهٔ تلاش مجدد (تنظیم داخلی)
-  retryAfterCapMs: 5000,   // سقف انتظار برای header «Retry-After» (تنظیم داخلی)
+  retryAfterCapMs: 15000,  // سقف انتظار برای header «Retry-After» (۱۵ ثانیه)
   fetchTimeoutMs: 30000,   // سقف هر تلاش fetch (۳۰ ثانیه)
-  deadlineMs: 65000        // حداکثر زمان کل ترجمهٔ یک آهنگ
+  deadlineMs: 120000       // حداکثر زمان کل ترجمهٔ یک آهنگ (۱۲۰ ثانیه)
 };
+
+const PUBLIC_SETTING_KEYS = [
+  "enabled", "provider", "model", "modelsByProvider", "baseUrl",
+  "targetLang", "style",
+  "translationFont", "translationFontCustom",
+  "translationSizeMode", "translationSizeOffset", "translationSizeFixed",
+  "translationColorMode", "translationColor", "translationOpacity",
+  "cacheEnabled", "cacheMaxKB",
+  "lrclibEnabled", "neteaseEnabled", "kugouEnabled", "lyricsOvhEnabled"
+];
 
 const PROVIDERS = {
   gemini: {
     label: "Google Gemini — کلید رایگان AI Studio",
     base: "https://generativelanguage.googleapis.com/v1beta/openai",
+    requiresKey: true,
     models: [
-      "gemini-flash-lite-latest",
       "gemini-3-flash-preview",
+      "gemini-flash-lite-latest",
       "gemini-3.5-flash-lite",
       "gemini-flash-latest"
     ],
     modelMeta: {
-      "gemini-flash-lite-latest": { desc: "پیشنهادی برای استفادهٔ روزمره — بهترین تعادل سرعت و دقت", recommended: true },
-      "gemini-3-flash-preview": { desc: "بهترین کیفیت ترجمه و درک استعاره؛ کمی کندتر (تایم‌اوت ۳۰+ ثانیه)" },
+      "gemini-3-flash-preview": { desc: "پیشنهادی ★ — بهترین کیفیت ادبی، دقت معنایی و حفظ لحن ترانه (در تست واقعی)", recommended: true },
+      "gemini-flash-lite-latest": { desc: "سریع‌ترین گزینه — مناسب زمانی که سرعت اولویت اول است" },
       "gemini-3.5-flash-lite": { desc: "مدل سبک و سریع نسل ۳.۵ با مصرف سهمیهٔ پایین" },
       "gemini-flash-latest": { desc: "آخرین نسخهٔ Flash استاندارد — متعادل بین سرعت و عمق" }
     }
@@ -57,6 +73,7 @@ const PROVIDERS = {
   groq: {
     label: "Groq — سریع، پلن رایگان",
     base: "https://api.groq.com/openai/v1",
+    requiresKey: true,
     models: [
       "openai/gpt-oss-120b",
       "openai/gpt-oss-20b",
@@ -67,11 +84,15 @@ const PROVIDERS = {
       "openai/gpt-oss-20b": { desc: "سبک و سریع با مصرف سهمیهٔ کمتر" },
       "qwen/qwen3.8-27b": { desc: "متعادل و توانمند در چندزبانه‌بودن و فارسی" }
     }
+  },
+  custom: {
+    label: "سرور محلی / آفلاین (llama-server / Ollama / LM Studio)",
+    base: "",
+    requiresKey: false,
+    models: [],
+    modelMeta: {}
   }
 };
-
-const MODEL_CACHE_KEY = "modelListCacheV1";
-const MODEL_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // ۱۲ ساعت
 
 const LANG_NAMES = {
   fa: "Persian (Farsi)", en: "English", ar: "Arabic", tr: "Turkish", fr: "French",
@@ -87,28 +108,52 @@ const STYLE_RULES = {
 
 const ERR_FA = {
   "no-key": "کلید API تنظیم نشده — از تنظیمات افزونه واردش کن",
-  "http-401": "کلید API نامعتبر یا منقضی است",
-  "http-403": "دسترسی به این مدل با این کلید مجاز نیست",
-  "http-404": "شناسهٔ مدل پیدا نشد — مدل دیگری از فهرست تنظیمات انتخاب کن",
-  "http-429": "محدودیت نرخ یا سهمیهٔ روزانه — کمی صبر کن یا مدل سبک‌تری انتخاب کن",
-  "http-402": "اعتبار این پرووایدر کافی نیست",
-  "timeout": "پاسخ مدل بیش از ۳۰ ثانیه طول کشید — مدل سبک‌تری مثل flash-lite امتحان کن",
-  "network": "اتصال به سرور پرووایدر برقرار نشد — اینترنت یا فیلتر/تحریم را چک کن (با VPN معمولاً حل می‌شود)",
+  "http-400": "درخواست توسط سرور پذیرفته نشد (خطای ۴۰۰) — شناسهٔ مدل یا آدرس سرور را بررسی کن",
+  "http-401": "کلید API نامعتبر یا منقضی است (خطای ۴۰۱)",
+  "http-403": "دسترسی به این مدل با این کلید مجاز نیست (خطای ۴۰۳)",
+  "http-404": "شناسهٔ مدل یا مسیر API پیدا نشد (خطای ۴۰۴) — مدل دیگری انتخاب کن",
+  "http-429": "محدودیت نرخ یا سهمیهٔ روزانه (خطای ۴۲۹) — کمی صبر کن یا مدل سبک‌تری انتخاب کن",
+  "http-402": "اعتبار این پرووایدر کافی نیست (خطای ۴۰۲)",
+  "http-503": "سرویس پرووایدر موقتاً شلوغ یا در دسترس نیست (خطای ۵۰۳) — کمی بعد دوباره تلاش کن",
+  "timeout": "پاسخ مدل در زمان تعیین‌شده (۳۰ ثانیه) دریافت نشد — دوباره تلاش کن یا مدل سریع‌تری مثل flash-lite انتخاب کن",
+  "network": "اتصال به سرور پرووایدر برقرار نشد — اینترنت، فیلتر/تحریم یا روشن‌بودن سرور محلی را چک کن",
+  "baseUrl-invalid": "آدرس سرور محلی نامعتبر است — فقط http://127.0.0.1 یا http://localhost مجاز است",
+  "cover-url-blocked": "آدرس تصویر کاور مجاز نیست",
+  "forbidden": "درخواست از منبع غیرمجاز رد شد",
+  "storage-error": "خطا در ذخیره‌سازی اطلاعات در مرورگر",
   "canceled": "ترجمهٔ این آهنگ لغو شد (آهنگ عوض شد)",
-  "bad-response": "پاسخ مدل نامعتبر بود — مدل دیگری امتحان کن"
+  "bad-response": "پاسخ مدل نامعتبر یا ناقص بود — مدل دیگری امتحان کن"
 };
 
-function faError(e) {
-  const m = String((e && e.message) || e);
-  /* خطاهای شبکهٔ fetch به‌صورت TypeError/NetworkError خام می‌رسند؛ باید
-   * فارسیِ قابل فهم شوند وگرنه کاربر فقط «در حال ترجمه…» می‌بیند */
+function redactSecrets(input, extraSecrets) {
+  let txt = String(input || "");
+  if (!txt) return txt;
+  const secrets = Array.isArray(extraSecrets) ? extraSecrets : [];
+  for (const s of secrets) {
+    if (typeof s === "string" && s.length >= 8) {
+      txt = txt.split(s).join("[REDACTED]");
+    }
+  }
+  // حذف الگوهای رایج کلید API اگر سرور در بدنهٔ خطا بازتاب دهد
+  txt = txt.replace(/AIza[0-9A-Za-z_\-]{20,}/g, "[REDACTED]");
+  txt = txt.replace(/gsk_[0-9A-Za-z_\-]{16,}/g, "[REDACTED]");
+  txt = txt.replace(/sk-[0-9A-Za-z_\-]{16,}/g, "[REDACTED]");
+  txt = txt.replace(/Bearer\s+[0-9A-Za-z_\-.]+/gi, "Bearer [REDACTED]");
+  return txt;
+}
+
+function faError(e, extraSecrets) {
+  const m = redactSecrets(String((e && e.message) || e), extraSecrets);
   if (/networkerror|failed to fetch|fetch failed|load failed|net::|connection|econnrefused|enotfound|etimedout/i.test(m)) {
     return ERR_FA["network"];
   }
-  const key = m.split(":")[0];
+  const key = m.split(":")[0].trim();
   if (ERR_FA[key]) {
-    const rest = m.slice(key.length + 1, 90);
+    const rest = m.slice(key.length + 1, key.length + 120).trim();
     return ERR_FA[key] + (rest ? " (" + rest + ")" : "");
+  }
+  if (/^http-5\d\d$/.test(key)) {
+    return "خطای موقت سرور پرووایدر (" + key.replace("http-", "") + ") — کمی بعد دوباره تلاش کن";
   }
   return m;
 }
@@ -130,70 +175,352 @@ function sleepAbortable(ms, signal) {
   });
 }
 
-/* ---------------- storage ( سازگار با Firefox و Chrome ) ---------------- */
+/* ---------------- اعتبارسنجی آدرس‌ها ---------------- */
+
+function validateCustomBaseUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim().replace(/\/+$/, "");
+  if (!trimmed) throw new Error("baseUrl-invalid: آدرس خالی است");
+  let parsed;
+  try { parsed = new URL(trimmed); } catch (e) { throw new Error("baseUrl-invalid"); }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("baseUrl-invalid: فقط http/https مجاز است");
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("baseUrl-invalid: پارامتر یا نام کاربری در آدرس مجاز نیست");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== "127.0.0.1" && host !== "localhost" && host !== "[::1]") {
+    throw new Error("baseUrl-invalid: برای امنیت، فقط آدرس محلی 127.0.0.1 یا localhost مجاز است");
+  }
+  return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+}
+
+function isAllowedCoverUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return false;
+  let parsed;
+  try { parsed = new URL(rawUrl.trim()); } catch (e) { return false; }
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase();
+  return host === "i.scdn.co" || host.endsWith(".scdn.co") || host.endsWith(".spotifycdn.com");
+}
+
+/* ---------------- storage ( سازگار با Firefox و Chrome — با گزارش خطای واقعی ) ---------------- */
 
 function storageGet(keys) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err, val) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(new Error("storage-error: " + (err.message || err)));
+      else resolve(val || {});
+    };
     try {
-      const r = api.storage.local.get(keys, resolve);
-      if (r && typeof r.then === "function") r.then(resolve);
-    } catch (e) { resolve({}); }
-  });
-}
-function storageSet(obj) {
-  return new Promise((resolve) => {
-    try {
-      const r = api.storage.local.set(obj, resolve);
-      if (r && typeof r.then === "function") r.then(resolve);
-    } catch (e) { resolve(); }
-  });
-}
-function storageRemove(keys) {
-  return new Promise((resolve) => {
-    try {
-      const r = api.storage.local.remove(keys, resolve);
-      if (r && typeof r.then === "function") r.then(resolve);
-    } catch (e) { resolve(); }
+      const r = api.storage.local.get(keys, (res) => {
+        if (api.runtime && api.runtime.lastError) finish(api.runtime.lastError);
+        else finish(null, res);
+      });
+      if (r && typeof r.then === "function") {
+        r.then((res) => finish(null, res), (err) => finish(err));
+      }
+    } catch (e) {
+      finish(e);
+    }
   });
 }
 
-function normalizeSettings(raw) {
+function storageSet(obj) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(new Error("storage-error: " + (err.message || err)));
+      else resolve();
+    };
+    try {
+      const r = api.storage.local.set(obj, () => {
+        if (api.runtime && api.runtime.lastError) finish(api.runtime.lastError);
+        else finish(null);
+      });
+      if (r && typeof r.then === "function") {
+        r.then(() => finish(null), (err) => finish(err));
+      }
+    } catch (e) {
+      finish(e);
+    }
+  });
+}
+
+function storageRemove(keys) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(new Error("storage-error: " + (err.message || err)));
+      else resolve();
+    };
+    try {
+      const r = api.storage.local.remove(keys, () => {
+        if (api.runtime && api.runtime.lastError) finish(api.runtime.lastError);
+        else finish(null);
+      });
+      if (r && typeof r.then === "function") {
+        r.then(() => finish(null), (err) => finish(err));
+      }
+    } catch (e) {
+      finish(e);
+    }
+  });
+}
+
+let migratePromise = null;
+
+function sanitizeApiKeysMap(rawKeys) {
+  const out = {};
+  if (rawKeys && typeof rawKeys === "object") {
+    Object.keys(PROVIDERS).forEach((p) => {
+      if (typeof rawKeys[p] === "string" && rawKeys[p].trim()) {
+        out[p] = rawKeys[p].trim();
+      }
+    });
+  }
+  return out;
+}
+
+function sanitizePublicSettings(raw) {
   const s = Object.assign({}, DEFAULTS, raw || {});
+  delete s.apiKey;
+  delete s.apiKeys;
+
+  s.enabled = s.enabled !== false;
   if (!PROVIDERS[s.provider]) {
-    const keys = s.apiKeys || {};
-    s.provider = keys.gemini ? "gemini" : (keys.groq ? "groq" : "gemini");
+    s.provider = "gemini";
   }
-  if (s.apiKeys && typeof s.apiKeys === "object") {
-    s.apiKey = s.apiKeys[s.provider] !== undefined ? s.apiKeys[s.provider] : (raw && raw.provider === s.provider ? (raw.apiKey || "") : "");
+
+  const modelsByProv = {};
+  if (s.modelsByProvider && typeof s.modelsByProvider === "object") {
+    Object.keys(PROVIDERS).forEach((p) => {
+      if (typeof s.modelsByProvider[p] === "string") {
+        modelsByProv[p] = s.modelsByProvider[p].trim();
+      }
+    });
   }
-  if (s.modelsByProvider && typeof s.modelsByProvider === "object" && s.modelsByProvider[s.provider] !== undefined) {
-    s.model = s.modelsByProvider[s.provider];
+  if (typeof s.model === "string" && s.model.trim() && modelsByProv[s.provider] === undefined) {
+    modelsByProv[s.provider] = s.model.trim();
   }
-  if (!STYLE_RULES[s.style]) s.style = "poetic";
-  if (typeof s.fetchTimeoutMs !== "number" || s.fetchTimeoutMs < 5000) s.fetchTimeoutMs = DEFAULTS.fetchTimeoutMs;
-  if (typeof s.deadlineMs !== "number" || s.deadlineMs < 10000) s.deadlineMs = DEFAULTS.deadlineMs;
-  // مهاجرت مدل‌های بازنشستهٔ Google Gemini (سری ۲.۵ و قدیمی‌تر)
+  s.modelsByProvider = modelsByProv;
+  s.model = modelsByProv[s.provider] !== undefined ? modelsByProv[s.provider] : (typeof s.model === "string" ? s.model.trim() : "");
+
+  // مهاجرت مدل‌های بازنشستهٔ Google Gemini (سری ۱.x و ۲.x)
   if (s.provider === "gemini" && s.model && !isAllowedModel("gemini", s.model)) {
     s.model = PROVIDERS.gemini.models[0];
+    s.modelsByProvider.gemini = s.model;
   }
+
+  if (typeof s.baseUrl !== "string" || !s.baseUrl.trim()) {
+    s.baseUrl = DEFAULTS.baseUrl;
+  } else {
+    s.baseUrl = s.baseUrl.trim();
+  }
+  if (!LANG_NAMES[s.targetLang]) s.targetLang = "fa";
+  if (!STYLE_RULES[s.style]) s.style = "poetic";
+
+  const allowedFonts = new Set(["spotify", "vazirmatn", "noto", "system", "custom"]);
+  if (!allowedFonts.has(s.translationFont)) s.translationFont = "spotify";
+  s.translationFontCustom = typeof s.translationFontCustom === "string" ? s.translationFontCustom.trim().slice(0, 120) : "";
+  s.translationSizeMode = s.translationSizeMode === "fixed" ? "fixed" : "relative";
+  s.translationSizeOffset = isNaN(Number(s.translationSizeOffset)) ? -2 : Math.max(-10, Math.min(4, Math.round(Number(s.translationSizeOffset))));
+  s.translationSizeFixed = isNaN(Number(s.translationSizeFixed)) ? 16 : Math.max(10, Math.min(36, Math.round(Number(s.translationSizeFixed))));
+  s.translationColorMode = s.translationColorMode === "custom" ? "custom" : "auto";
+  s.translationColor = (typeof s.translationColor === "string" && /^#[0-9a-f]{6}$/i.test(s.translationColor.trim()))
+    ? s.translationColor.trim()
+    : "#ffffff";
+  s.translationOpacity = isNaN(Number(s.translationOpacity)) ? 85 : Math.max(40, Math.min(100, Math.round(Number(s.translationOpacity))));
+
+  s.cacheEnabled = s.cacheEnabled !== false;
+  s.cacheMaxKB = Math.max(64, Math.min(512000, parseInt(s.cacheMaxKB, 10) || DEFAULTS.cacheMaxKB));
+  s.lrclibEnabled = s.lrclibEnabled !== false;
+  s.neteaseEnabled = s.neteaseEnabled !== false;
+  s.kugouEnabled = s.kugouEnabled !== false;
+  s.lyricsOvhEnabled = s.lyricsOvhEnabled !== false;
+
+  s.minIntervalMs = (typeof s.minIntervalMs === "number" && s.minIntervalMs >= 0) ? s.minIntervalMs : DEFAULTS.minIntervalMs;
+  s.backoffMs = (typeof s.backoffMs === "number" && s.backoffMs >= 0) ? s.backoffMs : DEFAULTS.backoffMs;
+  s.retryAfterCapMs = (typeof s.retryAfterCapMs === "number" && s.retryAfterCapMs > 0) ? s.retryAfterCapMs : DEFAULTS.retryAfterCapMs;
+  s.fetchTimeoutMs = (typeof s.fetchTimeoutMs === "number" && s.fetchTimeoutMs >= 5000) ? s.fetchTimeoutMs : DEFAULTS.fetchTimeoutMs;
+  s.deadlineMs = (typeof s.deadlineMs === "number" && s.deadlineMs >= 10000) ? s.deadlineMs : DEFAULTS.deadlineMs;
   return s;
 }
 
-async function getSettings() {
-  const got = await storageGet("settings");
-  return normalizeSettings((got && got.settings) || {});
+function pickOnlyPublicFields(s) {
+  const out = {};
+  PUBLIC_SETTING_KEYS.forEach((k) => {
+    if (s[k] !== undefined) out[k] = s[k];
+  });
+  return out;
 }
 
-async function saveSettings(patch) {
-  const cur = await getSettings();
-  const next = normalizeSettings(Object.assign({}, cur, patch || {}));
-  await storageSet({ settings: next });
-  return next;
+async function ensureSecretsMigrated() {
+  if (migratePromise) return migratePromise;
+  migratePromise = (async () => {
+    const got = await storageGet(["settings", SECRETS_KEY]);
+    const rawSettings = (got && got.settings) || null;
+    const rawSecrets = (got && got[SECRETS_KEY]) || null;
+
+    const legacyHasKeys = !!(rawSettings && (
+      (typeof rawSettings.apiKey === "string" && rawSettings.apiKey.trim()) ||
+      (rawSettings.apiKeys && typeof rawSettings.apiKeys === "object" && Object.keys(rawSettings.apiKeys).length)
+    ));
+
+    if (!legacyHasKeys) return;
+
+    // ادغام ایمن کلیدهای قدیمی با کلیدهای فعلی (بدون ازدست‌دادن هیچ کلیدی)
+    const mergedKeys = sanitizeApiKeysMap(rawSecrets && rawSecrets.apiKeys);
+    if (rawSettings.apiKeys && typeof rawSettings.apiKeys === "object") {
+      Object.keys(PROVIDERS).forEach((p) => {
+        if (!mergedKeys[p] && typeof rawSettings.apiKeys[p] === "string" && rawSettings.apiKeys[p].trim()) {
+          mergedKeys[p] = rawSettings.apiKeys[p].trim();
+        }
+      });
+    }
+    const legacyProv = PROVIDERS[rawSettings.provider] ? rawSettings.provider : "gemini";
+    if (!mergedKeys[legacyProv] && typeof rawSettings.apiKey === "string" && rawSettings.apiKey.trim()) {
+      mergedKeys[legacyProv] = rawSettings.apiKey.trim();
+    }
+
+    // ابتدا در فضای مجزای کلیدها ذخیره کن و فقط پس از موفقیت از settings حذف کن
+    await storageSet({ [SECRETS_KEY]: { apiKeys: mergedKeys } });
+
+    const cleanPublic = Object.assign({}, rawSettings);
+    delete cleanPublic.apiKey;
+    delete cleanPublic.apiKeys;
+    if (!PROVIDERS[cleanPublic.provider]) {
+      cleanPublic.provider = mergedKeys.gemini ? "gemini" : (mergedKeys.groq ? "groq" : (mergedKeys.custom ? "custom" : "gemini"));
+    }
+    await storageSet({ settings: sanitizePublicSettings(cleanPublic) });
+  })().finally(() => {
+    migratePromise = null;
+  });
+  return migratePromise;
+}
+
+async function getApiKeysMap() {
+  await ensureSecretsMigrated();
+  const got = await storageGet(SECRETS_KEY);
+  return sanitizeApiKeysMap(got && got[SECRETS_KEY] && got[SECRETS_KEY].apiKeys);
+}
+
+async function getPublicSettings() {
+  await ensureSecretsMigrated();
+  const got = await storageGet(["settings", SECRETS_KEY]);
+  const pub = sanitizePublicSettings((got && got.settings) || {});
+  const keys = sanitizeApiKeysMap(got && got[SECRETS_KEY] && got[SECRETS_KEY].apiKeys);
+  const hasApiKeys = {};
+  Object.keys(PROVIDERS).forEach((p) => {
+    hasApiKeys[p] = !!keys[p];
+  });
+  const provMeta = PROVIDERS[pub.provider] || PROVIDERS.gemini;
+  const out = pickOnlyPublicFields(pub);
+  out.hasApiKeys = hasApiKeys;
+  out.hasApiKey = provMeta.requiresKey === false ? true : !!keys[pub.provider];
+  return out;
+}
+
+async function getPrivateSettings() {
+  await ensureSecretsMigrated();
+  const got = await storageGet(["settings", SECRETS_KEY]);
+  const pub = sanitizePublicSettings((got && got.settings) || {});
+  const keys = sanitizeApiKeysMap(got && got[SECRETS_KEY] && got[SECRETS_KEY].apiKeys);
+  pub.apiKeys = keys;
+  pub.apiKey = keys[pub.provider] || "";
+  return pub;
+}
+
+// سازگاری داخلی و تست‌ها
+const normalizeSettings = (raw) => {
+  const pub = sanitizePublicSettings(raw);
+  const keys = sanitizeApiKeysMap(raw && raw.apiKeys);
+  if (raw && typeof raw.apiKey === "string" && raw.apiKey.trim() && !keys[pub.provider]) {
+    keys[pub.provider] = raw.apiKey.trim();
+  }
+  pub.apiKeys = keys;
+  pub.apiKey = keys[pub.provider] || "";
+  return pub;
+};
+
+async function getSettings() {
+  return getPrivateSettings();
+}
+
+async function saveSettings(patch, opts) {
+  const o = opts || {};
+  const allowSecrets = o.allowSecrets !== false;
+  const incoming = patch && typeof patch === "object" ? patch : {};
+
+  await ensureSecretsMigrated();
+  const got = await storageGet(["settings", SECRETS_KEY]);
+  const curPub = sanitizePublicSettings((got && got.settings) || {});
+  const curKeys = sanitizeApiKeysMap(got && got[SECRETS_KEY] && got[SECRETS_KEY].apiKeys);
+
+  const mergedPubInput = Object.assign({}, curPub);
+  PUBLIC_SETTING_KEYS.forEach((k) => {
+    if (incoming[k] !== undefined) mergedPubInput[k] = incoming[k];
+  });
+
+  if (incoming.model !== undefined && incoming.modelsByProvider === undefined) {
+    const nextProv = PROVIDERS[mergedPubInput.provider] ? mergedPubInput.provider : "gemini";
+    mergedPubInput.modelsByProvider = Object.assign({}, curPub.modelsByProvider || {});
+    mergedPubInput.modelsByProvider[nextProv] = String(incoming.model || "").trim();
+  }
+
+  // اگر کاربر آدرس سرور محلی custom را ذخیره می‌کند، اعتبارسنجی شود
+  if (incoming.baseUrl !== undefined && mergedPubInput.provider === "custom") {
+    mergedPubInput.baseUrl = validateCustomBaseUrl(incoming.baseUrl);
+  }
+
+  const nextPub = sanitizePublicSettings(mergedPubInput);
+  const nextKeys = Object.assign({}, curKeys);
+
+  if (allowSecrets) {
+    if (incoming.apiKeys && typeof incoming.apiKeys === "object") {
+      Object.keys(PROVIDERS).forEach((p) => {
+        if (incoming.apiKeys[p] !== undefined) {
+          const val = String(incoming.apiKeys[p] || "").trim();
+          if (val) nextKeys[p] = val;
+          else delete nextKeys[p];
+        }
+      });
+    } else if (incoming.apiKey !== undefined) {
+      const val = String(incoming.apiKey || "").trim();
+      if (val) nextKeys[nextPub.provider] = val;
+      else delete nextKeys[nextPub.provider];
+    }
+    await storageSet({
+      settings: nextPub,
+      [SECRETS_KEY]: { apiKeys: nextKeys }
+    });
+  } else {
+    await storageSet({ settings: nextPub });
+  }
+
+  return allowSecrets ? getPrivateSettings() : getPublicSettings();
+}
+
+async function saveEnabledOnly(enabledVal) {
+  if (typeof enabledVal !== "boolean") throw new Error("forbidden: مقدار enabled نامعتبر است");
+  return saveSettings({ enabled: enabledVal }, { allowSecrets: false });
+}
+
+async function clearAllApiKeys() {
+  await storageRemove(SECRETS_KEY);
+  await storageRemove(MODEL_CACHE_KEY);
+  return getPrivateSettings();
 }
 
 /* ---------------- کش LRU ---------------- */
-
-const CACHE_KEY = "faCacheV1";
 
 function hashStr(s) {
   let h = 5381;
@@ -224,7 +551,7 @@ async function cacheGet(key, settings) {
     const hit = all[key];
     if (!hit) return null;
     hit.t = Date.now(); // لمس برای LRU
-    storageSet({ [CACHE_KEY]: all }); // async عمدی
+    storageSet({ [CACHE_KEY]: all }).catch(() => {}); // خطای لمس LRU خواندن موفق را نمی‌شکند
     return hit.lines;
   });
 }
@@ -301,7 +628,7 @@ function buildMessages(song, lines, settings, opts) {
 
 /* ---------------- تجزیهٔ پاسخ مدل ---------------- */
 
-function parseTranslation(raw, expected) {
+function parseTranslation(raw, expected, inputLines) {
   if (typeof raw !== "string" || !raw.trim()) return { ok: false, reason: "empty" };
   let txt = raw.trim();
   const fence = txt.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -326,8 +653,29 @@ function parseTranslation(raw, expected) {
     else if (obj.translations && Array.isArray(obj.translations)) lines = obj.translations;
   }
   if (!lines) return { ok: false, reason: "no-json" };
-  lines = lines.map((x) => (typeof x === "string" ? x : x == null ? "" : String(x)));
-  if (lines.length !== expected) return { ok: false, reason: "count:" + lines.length, lines };
+  if (lines.length !== expected) return { ok: false, reason: "count:" + lines.length };
+
+  for (let i = 0; i < lines.length; i++) {
+    if (typeof lines[i] !== "string") {
+      return { ok: false, reason: "non-string:" + i };
+    }
+    if (Array.isArray(inputLines) && i < inputLines.length) {
+      const src = String(inputLines[i] || "");
+      const srcTrim = src.trim();
+      const dst = lines[i];
+      // خط خالی باید خالی بماند؛ خط دارای محتوا نباید کاملاً حذف شود
+      if (!srcTrim && dst.trim().length > 0) {
+        return { ok: false, reason: "empty-mismatch:" + i };
+      }
+      if (srcTrim && !dst.trim()) {
+        return { ok: false, reason: "dropped-line:" + i };
+      }
+      // نشانه‌های صرفاً موسیقی/نماد باید بدون حذف باقی بمانند
+      if (/^[♪♫~\-–—*.°\s]+$/.test(srcTrim) && srcTrim.length > 0 && !dst.trim()) {
+        return { ok: false, reason: "marker-lost:" + i };
+      }
+    }
+  }
   return { ok: true, lines };
 }
 
@@ -343,15 +691,29 @@ function extractContent(data) {
   return typeof c === "string" ? c : "";
 }
 
+function parseRetryAfterMs(headerVal) {
+  if (!headerVal) return 0;
+  const secs = Number(String(headerVal).trim());
+  if (!isNaN(secs) && secs > 0) return Math.round(secs * 1000);
+  const dt = Date.parse(String(headerVal).trim());
+  if (!isNaN(dt)) {
+    const diff = dt - Date.now();
+    return diff > 0 ? diff : 0;
+  }
+  return 0;
+}
+
 async function callProvider(settings, messages, opts) {
   const o = opts || {};
   const prov = PROVIDERS[settings.provider] || PROVIDERS.gemini;
-  const base = (prov.base || "").replace(/\/+$/, "");
-  if (!base) throw new Error("network: آدرس سرور پرووایدر نامشخص است");
-  if (!settings.apiKey) throw new Error("no-key");
+  const base = settings.provider === "custom"
+    ? validateCustomBaseUrl(settings.baseUrl)
+    : (prov.base || "").replace(/\/+$/, "");
+  if (!base) throw new Error("baseUrl-invalid");
+  if (prov.requiresKey !== false && !settings.apiKey) throw new Error("no-key");
 
   const url = base + "/chat/completions";
-  const model = settings.model || prov.models[0];
+  const model = settings.model || (prov.models[0] || "");
   if (!model) throw new Error("http-404: مدل مشخص نشده");
   const body = {
     model,
@@ -359,23 +721,30 @@ async function callProvider(settings, messages, opts) {
     temperature: 0.35,
     max_tokens: o.maxTokens || 3000
   };
-  const headers = {
-    "Content-Type": "application/json",
-    "Authorization": "Bearer " + settings.apiKey
-  };
+  const headers = { "Content-Type": "application/json" };
+  if (settings.apiKey) {
+    headers["Authorization"] = "Bearer " + settings.apiKey;
+  }
 
-  const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : 1200;
-  const raCap = (typeof settings.retryAfterCapMs === "number" && settings.retryAfterCapMs > 0) ? settings.retryAfterCapMs : 5000;
+  const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : DEFAULTS.backoffMs;
+  const raCap = (typeof settings.retryAfterCapMs === "number" && settings.retryAfterCapMs > 0) ? settings.retryAfterCapMs : DEFAULTS.retryAfterCapMs;
   const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : DEFAULTS.fetchTimeoutMs;
+  const deadlineAt = (typeof o.deadlineAt === "number" && o.deadlineAt > 0)
+    ? o.deadlineAt
+    : (Date.now() + ((typeof settings.deadlineMs === "number" && settings.deadlineMs > 0) ? settings.deadlineMs : DEFAULTS.deadlineMs));
+
   let lastErr = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (o.signal && o.signal.aborted) throw new Error("canceled");
-    if (o.deadlineAt && Date.now() > o.deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 0) throw new Error("timeout: زمان کل ترجمه تمام شد");
 
+    const attemptTimeout = Math.max(1, Math.min(fetchTimeout, remaining));
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), fetchTimeout);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, attemptTimeout);
     const onExtAbort = () => ctl.abort();
-    if (o.signal) o.signal.addEventListener("abort", onExtAbort);
+    if (o.signal) o.signal.addEventListener("abort", onExtAbort, { once: true });
     try {
       const res = await fetch(url, {
         method: "POST",
@@ -389,13 +758,16 @@ async function callProvider(settings, messages, opts) {
         if (!content) throw new Error("bad-response: پاسخ خالی");
         return { ok: true, content, model };
       }
-      const errText = await res.text().catch(() => "");
-      lastErr = new Error("http-" + res.status + (errText ? ": " + errText.slice(0, 240) : ""));
-      if (attempt === 0 && (res.status === 429 || res.status >= 500)) {
-        const ra = parseInt((res.headers && res.headers.get("retry-after")) || "", 10);
-        let wait = ra > 0 ? ra * 1000 : backoff;
-        wait = Math.min(wait, raCap);
-        if (o.deadlineAt && Date.now() + wait >= o.deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
+      const errRaw = await res.text().catch(() => "");
+      const safeDetail = redactSecrets(errRaw.slice(0, 220), [settings.apiKey]);
+      lastErr = new Error("http-" + res.status + (safeDetail ? ": " + safeDetail : ""));
+
+      // خطاهای دائمی 4xx (به‌جز 429) هرگز Retry نمی‌شوند
+      const isRetryableStatus = res.status === 429 || res.status >= 500;
+      if (attempt === 0 && isRetryableStatus) {
+        const raMs = parseRetryAfterMs(res.headers && res.headers.get("retry-after"));
+        const wait = Math.min(raMs > 0 ? raMs : backoff, raCap);
+        if (Date.now() + wait >= deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
         await sleepAbortable(wait, o.signal);
         continue;
       }
@@ -403,17 +775,18 @@ async function callProvider(settings, messages, opts) {
     } catch (e) {
       if (e && e.name === "AbortError") {
         if (o.signal && o.signal.aborted) throw new Error("canceled");
-        lastErr = new Error("timeout");
-        if (attempt === 0) {
+        lastErr = new Error(timedOut ? "timeout" : "canceled");
+        if (attempt === 0 && timedOut && (deadlineAt - Date.now()) > backoff + 200) {
           await sleepAbortable(backoff, o.signal);
           continue;
         }
         throw lastErr;
       }
-      if (e && /^http-/.test(String(e.message))) throw e;
-      if (e && /^(canceled|timeout)/.test(String(e.message))) throw e;
-      lastErr = e;
-      if (attempt === 0) {
+      const em = String((e && e.message) || e);
+      if (/^http-/.test(em)) throw e;
+      if (/^(canceled|timeout|baseUrl-invalid|no-key)/.test(em)) throw e;
+      lastErr = new Error(redactSecrets(em, [settings.apiKey]));
+      if (attempt === 0 && (deadlineAt - Date.now()) > backoff + 200) {
         await sleepAbortable(backoff, o.signal);
         continue;
       }
@@ -478,8 +851,9 @@ async function translateTrack(song, lines, opts) {
   }
 
   const ctl = new AbortController();
-  const deadlineMs = (typeof settings.deadlineMs === "number" && settings.deadlineMs > 0) ? settings.deadlineMs : 300000;
+  const deadlineMs = (typeof settings.deadlineMs === "number" && settings.deadlineMs > 0) ? settings.deadlineMs : DEFAULTS.deadlineMs;
   const deadlineAt = Date.now() + deadlineMs;
+  const deadlineTimer = setTimeout(() => ctl.abort(), deadlineMs);
 
   const p = (async () => {
     const parts = [];
@@ -491,8 +865,8 @@ async function translateTrack(song, lines, opts) {
       let parsed = null;
       let lastErr = null;
       for (let attempt = 0; attempt < 2; attempt++) {
-        if (ctl.signal.aborted) throw new Error("canceled");
-        if (Date.now() > deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
+        if (ctl.signal.aborted) throw new Error(Date.now() >= deadlineAt ? "timeout: زمان کل ترجمه تمام شد" : "canceled");
+        if (Date.now() >= deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
         const reminder = attempt === 0 ? null :
           "Your previous reply was invalid (" + (lastErr && lastErr.reason ? lastErr.reason : "parse error") + "). " +
           "Now reply with a raw JSON object only: {\"lines\":[...]} containing exactly " + part.length + " strings, one per input line, same order. No fences, no commentary.";
@@ -503,7 +877,7 @@ async function translateTrack(song, lines, opts) {
           signal: ctl.signal,
           deadlineAt
         });
-        parsed = parseTranslation(r.content, part.length);
+        parsed = parseTranslation(r.content, part.length, part);
         if (parsed.ok) break;
         lastErr = parsed;
       }
@@ -512,9 +886,13 @@ async function translateTrack(song, lines, opts) {
       }
       out.push.apply(out, parsed.lines);
     }
+    if (out.length !== lines.length || out.some((x) => typeof x !== "string")) {
+      throw new Error("bad-response (final-count-mismatch)");
+    }
     await cacheSet(key, out, settings);
     return { fromCache: false, lines: out };
   })().finally(() => {
+    clearTimeout(deadlineTimer);
     const cur = inflight.get(key);
     if (cur && cur.promise === p) inflight.delete(key);
   });
@@ -885,14 +1263,18 @@ function isAllowedModel(providerId, id) {
     return true;
   }
 
+  if (providerId === "custom") {
+    return true;
+  }
+
   return false;
 }
 
 function modelRank(providerId, id) {
   const low = id.toLowerCase();
   if (providerId === "gemini") {
-    if (low === "gemini-flash-lite-latest") return 0;
-    if (low === "gemini-3-flash-preview") return 1;
+    if (low === "gemini-3-flash-preview") return 0;
+    if (low === "gemini-flash-lite-latest") return 1;
     if (low === "gemini-3.5-flash-lite") return 2;
     if (low === "gemini-flash-latest") return 3;
     if (low.includes("flash-lite")) return 10;
@@ -914,7 +1296,7 @@ function filterUsableModels(providerId, ids) {
   (ids || []).forEach((raw) => {
     const clean = (providerId === "gemini" ? String(raw || "").replace(/^models\//i, "") : String(raw || "")).trim();
     if (!clean || seen.has(clean)) return;
-    if (!isAllowedModel(providerId, clean)) return;
+    if (providerId !== "custom" && !isAllowedModel(providerId, clean)) return;
     seen.add(clean);
     out.push(clean);
   });
@@ -928,46 +1310,48 @@ function filterUsableModels(providerId, ids) {
 
 async function fetchModels(opts) {
   const o = opts || {};
-  const settings = await getSettings();
+  const settings = await getPrivateSettings();
   const providerId = o.provider && PROVIDERS[o.provider] ? o.provider : settings.provider;
   const prov = PROVIDERS[providerId] || PROVIDERS.gemini;
-  const apiKey = (o.apiKey !== undefined ? String(o.apiKey) : ((settings.apiKeys && settings.apiKeys[providerId]) || settings.apiKey || "")).trim();
-  const base = (prov.base || "").replace(/\/+$/, "");
-  if (!base) throw new Error("network: آدرس سرور نامشخص است");
-  if (!apiKey) return { models: filterUsableModels(providerId, prov.models), fromCache: false, live: false };
+  const apiKey = (o.apiKey !== undefined ? String(o.apiKey) : ((settings.apiKeys && settings.apiKeys[providerId]) || "")).trim();
+  const base = providerId === "custom"
+    ? validateCustomBaseUrl(o.baseUrl !== undefined ? o.baseUrl : settings.baseUrl)
+    : (prov.base || "").replace(/\/+$/, "");
+  if (!base) throw new Error("baseUrl-invalid");
+  if (prov.requiresKey !== false && !apiKey) {
+    return { models: filterUsableModels(providerId, prov.models), fromCache: false, live: false };
+  }
 
-  const keyHash = hashStr(apiKey);
-  const cacheObj = ((await storageGet(MODEL_CACHE_KEY)) || {})[MODEL_CACHE_KEY] || {};
-  const cached = cacheObj[providerId];
+  const cacheId = providerId === "custom" ? (providerId + ":" + hashStr(base)) : providerId;
+  const keyHash = hashStr(apiKey || "no-key");
+  const gotCache = await storageGet(MODEL_CACHE_KEY);
+  const cacheObj = (gotCache && gotCache[MODEL_CACHE_KEY]) || {};
+  const cached = cacheObj[cacheId];
   if (!o.force && cached && cached.keyHash === keyHash && Array.isArray(cached.models) && (Date.now() - (cached.t || 0)) < MODEL_CACHE_TTL_MS) {
     return { models: filterUsableModels(providerId, cached.models), fromCache: true, live: true, fetchedAt: cached.t };
   }
 
-  const res = await fetchWithTimeout(base + "/models", 12000, {
-    headers: { "Authorization": "Bearer " + apiKey }
-  });
+  const headers = apiKey ? { "Authorization": "Bearer " + apiKey } : {};
+  const res = await fetchWithTimeout(base + "/models", 12000, { headers });
   if (!res.ok) throw new Error("http-" + res.status);
   const data = await res.json();
   const rawIds = (data.data || data.models || []).map((m) => (m && (m.id || m.name)) || String(m));
   const filtered = filterUsableModels(providerId, rawIds);
   const finalList = filtered.length ? filtered : filterUsableModels(providerId, prov.models);
 
-  cacheObj[providerId] = { keyHash, models: finalList, t: Date.now() };
-  await storageSet({ [MODEL_CACHE_KEY]: cacheObj });
-  return { models: finalList, fromCache: false, live: true, fetchedAt: cacheObj[providerId].t };
+  cacheObj[cacheId] = { keyHash, models: finalList, t: Date.now() };
+  await storageSet({ [MODEL_CACHE_KEY]: cacheObj }).catch(() => {});
+  return { models: finalList, fromCache: false, live: true, fetchedAt: cacheObj[cacheId].t };
 }
 
 async function warmupModelsOnce() {
   try {
-    const settings = await getSettings();
+    const settings = await getPrivateSettings();
     const keys = settings.apiKeys || {};
-    const providersToWarm = ["gemini", "groq"].filter((p) => {
-      const k = keys[p] || (settings.provider === p ? settings.apiKey : "");
-      return !!(k && String(k).trim());
-    });
+    const providersToWarm = ["gemini", "groq"].filter((p) => !!(keys[p] && String(keys[p]).trim()));
     for (const p of providersToWarm) {
       try {
-        await fetchModels({ provider: p, apiKey: keys[p] || settings.apiKey, force: false });
+        await fetchModels({ provider: p, apiKey: keys[p], force: false });
       } catch (e) { /* بی‌صدا در پس‌زمینه */ }
     }
   } catch (e) {}
@@ -975,24 +1359,27 @@ async function warmupModelsOnce() {
 warmupModelsOnce();
 
 async function runTest() {
-  const settings = await getSettings();
+  const settings = await getPrivateSettings();
   const song = { trackId: "", title: "The Sound of Silence", artist: "Simon & Garfunkel", part: "1/1" };
   const lines = ["Hello darkness, my old friend", "I've come to talk with you again"];
   const msgs = buildMessages(song, lines, settings);
   const r = await callProvider(settings, msgs, { maxTokens: 1200 });
-  const parsed = parseTranslation(r.content, lines.length);
+  const parsed = parseTranslation(r.content, lines.length, lines);
   if (!parsed.ok) throw new Error("bad-response (" + parsed.reason + ")");
   return parsed.lines;
 }
 
 async function extractCoverColor(imageUrl) {
-  if (!imageUrl) return null;
+  if (!isAllowedCoverUrl(imageUrl)) {
+    throw new Error("cover-url-blocked");
+  }
   if (coverColorMemCache.has(imageUrl)) {
     return coverColorMemCache.get(imageUrl);
   }
   try {
-    const res = await fetchWithTimeout(imageUrl, 6000);
+    const res = await fetchWithTimeout(imageUrl, 6000, { redirect: "manual" });
     if (!res.ok) return null;
+    if (res.url && !isAllowedCoverUrl(res.url)) return null;
     const blob = await res.blob();
     const bitmap = await createImageBitmap(blob);
 
@@ -1088,73 +1475,163 @@ async function extractCoverColor(imageUrl) {
   return null;
 }
 
-/* ---------------- مسیریاب پیام‌ها ---------------- */
+/* ---------------- اعتبارسنجی فرستنده و مسیریاب پیام‌ها ---------------- */
+
+function classifySender(sender) {
+  if (!sender || typeof sender !== "object") return "unknown";
+  if (api.runtime && api.runtime.id && sender.id && sender.id !== api.runtime.id) {
+    return "unknown";
+  }
+  const url = typeof sender.url === "string" ? sender.url : "";
+  const optPrefix = (api.runtime && api.runtime.getURL) ? api.runtime.getURL("options/options.html") : "";
+  const popPrefix = (api.runtime && api.runtime.getURL) ? api.runtime.getURL("popup/popup.html") : "";
+
+  if (optPrefix && url.startsWith(optPrefix) && !sender.tab?.url?.startsWith("http")) {
+    return "options";
+  }
+  if (optPrefix && url.startsWith(optPrefix)) {
+    // options_ui با open_in_tab=true دارای tab است که آدرسش خود صفحهٔ داخلی افزونه است
+    if (sender.tab && typeof sender.tab.url === "string" && sender.tab.url.startsWith(optPrefix)) {
+      return "options";
+    }
+    if (!sender.tab) return "options";
+  }
+  if (popPrefix && url.startsWith(popPrefix)) {
+    return "popup";
+  }
+  const tabUrl = (sender.tab && typeof sender.tab.url === "string") ? sender.tab.url : "";
+  if (sender.tab && (url.startsWith("https://open.spotify.com/") || (!url && tabUrl.startsWith("https://open.spotify.com/")))) {
+    return "content";
+  }
+  return "unknown";
+}
+
+const MESSAGE_PERMISSIONS = {
+  translate: ["content"],
+  abort: ["content"],
+  extractCoverColor: ["content"],
+  fetchExternalLyrics: ["content"],
+  getPublicSettings: ["content", "popup", "options"],
+  settings: ["content", "popup", "options"],
+  optionsGetSettings: ["options"],
+  saveSettings: ["options", "popup", "content"],
+  clearApiKeys: ["options"],
+  providers: ["content", "popup", "options"],
+  models: ["options"],
+  test: ["options"],
+  clearCache: ["options", "popup"],
+  cacheStats: ["options", "popup"]
+};
+
+function validateTranslatePayload(msg) {
+  if (!msg || typeof msg.song !== "object" || !msg.song) return false;
+  if (!Array.isArray(msg.lines) || msg.lines.length < 1 || msg.lines.length > 400) return false;
+  return msg.lines.every((l) => typeof l === "string" && l.length <= 1000);
+}
+
+async function handleRuntimeMessage(msg, sender) {
+  if (!msg || typeof msg.type !== "string") {
+    return { ok: false, error: ERR_FA["forbidden"], code: "invalid-message" };
+  }
+  const allowed = MESSAGE_PERMISSIONS[msg.type];
+  if (!allowed) {
+    return { ok: false, error: "درخواست ناشناخته", code: "unknown-message" };
+  }
+  const role = classifySender(sender);
+  if (!allowed.includes(role)) {
+    return { ok: false, error: ERR_FA["forbidden"], code: "forbidden" };
+  }
+
+  let knownSecrets = [];
+  try {
+    const kmap = await getApiKeysMap();
+    knownSecrets = Object.values(kmap);
+  } catch (e) {}
+
+  try {
+    switch (msg.type) {
+      case "translate": {
+        if (!validateTranslatePayload(msg)) {
+          return { ok: false, error: "دادهٔ ترجمه نامعتبر است", code: "invalid-payload" };
+        }
+        const r = await translateTrack(msg.song, msg.lines, { force: !!msg.force });
+        return { ok: true, fromCache: r.fromCache, lines: r.lines };
+      }
+      case "abort": {
+        if (!msg.song || typeof msg.song !== "object") {
+          return { ok: false, error: "دادهٔ لغو نامعتبر است", code: "invalid-payload" };
+        }
+        return { ok: true, aborted: abortSong(msg.song) };
+      }
+      case "extractCoverColor": {
+        if (!isAllowedCoverUrl(msg.imageUrl)) {
+          return { ok: false, error: ERR_FA["cover-url-blocked"], code: "cover-url-blocked" };
+        }
+        const res = await extractCoverColor(msg.imageUrl);
+        return { ok: true, result: res };
+      }
+      case "getPublicSettings":
+      case "settings":
+        return { ok: true, settings: await getPublicSettings() };
+      case "optionsGetSettings":
+        return { ok: true, settings: await getPrivateSettings() };
+      case "saveSettings": {
+        const patch = msg.patch;
+        if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+          return { ok: false, error: "تنظیمات نامعتبر است", code: "invalid-payload" };
+        }
+        if (role === "content" || role === "popup") {
+          const keys = Object.keys(patch);
+          if (keys.length !== 1 || keys[0] !== "enabled" || typeof patch.enabled !== "boolean") {
+            return { ok: false, error: ERR_FA["forbidden"], code: "forbidden" };
+          }
+          return { ok: true, settings: await saveEnabledOnly(patch.enabled) };
+        }
+        return { ok: true, settings: await saveSettings(patch, { allowSecrets: true }) };
+      }
+      case "clearApiKeys":
+        return { ok: true, settings: await clearAllApiKeys() };
+      case "providers":
+        return { ok: true, providers: PROVIDERS };
+      case "models": {
+        const mr = await fetchModels({ provider: msg.provider, apiKey: msg.apiKey, baseUrl: msg.baseUrl, force: !!msg.force });
+        return { ok: true, models: mr.models, fromCache: mr.fromCache, live: mr.live, fetchedAt: mr.fetchedAt };
+      }
+      case "fetchExternalLyrics": {
+        if (!msg.song || typeof msg.song !== "object" || typeof msg.song.title !== "string") {
+          return { ok: false, error: "اطلاعات آهنگ نامعتبر است", code: "invalid-payload" };
+        }
+        const settings = await getPublicSettings();
+        const out = await fetchLyricsFromProviders(msg.song, settings);
+        if (out && out.error) {
+          return { ok: false, error: out.error };
+        }
+        return {
+          ok: true,
+          result: out ? out.result : null,
+          notFound: !!(out && out.notFound),
+          disabled: !!(out && out.disabled)
+        };
+      }
+      case "test":
+        return { ok: true, lines: await runTest() };
+      case "clearCache":
+        await storageRemove(CACHE_KEY);
+        return { ok: true };
+      case "cacheStats":
+        return { ok: true, stats: await cacheStats() };
+      default:
+        return { ok: false, error: "درخواست ناشناخته", code: "unknown-message" };
+    }
+  } catch (e) {
+    const safeMsg = faError(e, knownSecrets);
+    const code = redactSecrets(String((e && e.message) || e), knownSecrets).split(":")[0].trim();
+    return { ok: false, error: safeMsg, code };
+  }
+}
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  (async () => {
-    try {
-      switch (msg && msg.type) {
-        case "translate": {
-          const r = await translateTrack(msg.song, msg.lines, { force: !!msg.force });
-          sendResponse({ ok: true, fromCache: r.fromCache, lines: r.lines });
-          break;
-        }
-        case "abort": {
-          sendResponse({ ok: true, aborted: abortSong(msg.song || {}) });
-          break;
-        }
-        case "extractCoverColor": {
-          const res = await extractCoverColor(msg.imageUrl);
-          sendResponse({ ok: true, result: res });
-          break;
-        }
-        case "settings":
-          sendResponse({ ok: true, settings: await getSettings() });
-          break;
-        case "saveSettings":
-          sendResponse({ ok: true, settings: await saveSettings(msg.patch || {}) });
-          break;
-        case "providers":
-          sendResponse({ ok: true, providers: PROVIDERS });
-          break;
-        case "models": {
-          const mr = await fetchModels({ provider: msg.provider, apiKey: msg.apiKey, force: !!msg.force });
-          sendResponse({ ok: true, models: mr.models, fromCache: mr.fromCache, live: mr.live, fetchedAt: mr.fetchedAt });
-          break;
-        }
-        case "fetchExternalLyrics": {
-          const settings = await getSettings();
-          const out = await fetchLyricsFromProviders(msg.song, settings);
-          if (out && out.error) {
-            sendResponse({ ok: false, error: out.error });
-          } else {
-            sendResponse({
-              ok: true,
-              result: out ? out.result : null,
-              notFound: !!(out && out.notFound),
-              disabled: !!(out && out.disabled)
-            });
-          }
-          break;
-        }
-        case "test":
-          sendResponse({ ok: true, lines: await runTest() });
-          break;
-        case "clearCache":
-          await storageRemove(CACHE_KEY);
-          sendResponse({ ok: true });
-          break;
-        case "cacheStats":
-          sendResponse({ ok: true, stats: await cacheStats() });
-          break;
-        default:
-          sendResponse({ ok: false, error: "unknown-message" });
-      }
-    } catch (e) {
-      // code = کلید خطا قبل از «:» تا content script بتواند «canceled» را تشخیص دهد
-      sendResponse({ ok: false, error: faError(e), code: String((e && e.message) || e).split(":")[0] });
-    }
-  })();
+  handleRuntimeMessage(msg, sender).then(sendResponse);
   return true; // پاسخ async
 });
 
@@ -1162,12 +1639,16 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-      __test: {
-        DEFAULTS, PROVIDERS, getSettings, saveSettings, faError,
-        cacheGet, cacheSet, cacheStats, cacheAll: () => storageGet(CACHE_KEY),
+    __test: {
+      DEFAULTS, PROVIDERS, SECRETS_KEY, CACHE_KEY, MESSAGE_PERMISSIONS,
+      getSettings, getPublicSettings, getPrivateSettings, saveSettings, saveEnabledOnly, clearAllApiKeys,
+      ensureSecretsMigrated, normalizeSettings, sanitizePublicSettings,
+      faError, redactSecrets, isAllowedCoverUrl, validateCustomBaseUrl,
+      classifySender, handleRuntimeMessage,
+      cacheGet, cacheSet, cacheStats, cacheAll: () => storageGet(CACHE_KEY),
       songKey, hashStr, buildMessages, parseTranslation,
-      callProvider, translateTrack, fetchModels, filterUsableModels, isAllowedModel, runTest, rateGate,
-      abortSong, songSig, normalizeSettings
+      callProvider, parseRetryAfterMs, translateTrack, fetchModels, filterUsableModels, isAllowedModel,
+      runTest, rateGate, abortSong, songSig, extractCoverColor
     }
   };
 }

@@ -37,13 +37,13 @@ let pollTimer = 0;
 
 async function refreshState() {
   try {
-    const r = await sendMessage({ type: "settings" });
+    const r = await sendMessage({ type: "getPublicSettings" });
     if (r && r.ok && r.settings) {
       $("enabled").checked = !!r.settings.enabled;
       $("providerLine").textContent =
         "موتور: " + (r.settings.provider || "?") +
         (r.settings.model ? " — " + r.settings.model : "") +
-        (r.settings.apiKey ? "" : " — کلید API تنظیم نشده!");
+        (r.settings.hasApiKey ? "" : " — کلید API تنظیم نشده!");
     }
     const cs = await sendMessage({ type: "cacheStats" });
     if (cs && cs.ok && cs.stats) {

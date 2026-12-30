@@ -449,7 +449,7 @@
 
   async function loadSettings() {
     try {
-      const r = await sendMessage({ type: "settings" });
+      const r = await sendMessage({ type: "getPublicSettings" });
       if (r && r.ok && r.settings) {
         state.settings = r.settings;
         applyTranslationAppearance(state.settings);
@@ -1746,7 +1746,7 @@
     let wdTimer = 0;
     try {
       const watchdog = new Promise((_, rej) => {
-        wdTimer = setTimeout(() => rej(new Error("watchdog")), 72000);
+        wdTimer = setTimeout(() => rej(new Error("watchdog")), 130000);
       });
       const r = await Promise.race([
         sendMessage({ type: "translate", song, lines: linesToSend, force: forceRetranslate }),
@@ -2113,6 +2113,7 @@
         const modelOrStyleChanged =
           (prev.provider || "") !== (next.provider || "") ||
           (prev.model || "") !== (next.model || "") ||
+          (prev.baseUrl || "") !== (next.baseUrl || "") ||
           (prev.style || "poetic") !== (next.style || "poetic") ||
           (prev.targetLang || "fa") !== (next.targetLang || "fa");
         state.settings = next;

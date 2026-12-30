@@ -21,6 +21,12 @@
         <select id="provider"></select>
       </label>
 
+      <label class="field hidden" id="baseUrlField">
+        <span>آدرس سرور محلی / آفلاین (OpenAI-compatible)</span>
+        <input id="baseUrl" type="text" dir="ltr" placeholder="http://127.0.0.1:8080/v1" autocomplete="off" spellcheck="false">
+        <span class="hint">فقط آدرس محلی (<code>127.0.0.1</code> یا <code>localhost</code>) مجاز است؛ مثال: Ollama روی <code>http://localhost:11434/v1</code> یا llama-server روی <code>http://127.0.0.1:8080/v1</code>.</span>
+      </label>
+
       <label class="field">
         <span>کلید API</span>
         <div class="row">
@@ -35,7 +41,7 @@
         <div class="combo-wrap" id="modelCombo">
           <button id="modelTrigger" type="button" class="combo-trigger" aria-haspopup="listbox" aria-expanded="false">
             <span class="combo-trigger-main">
-              <span id="modelTriggerId" class="combo-trigger-id" dir="ltr">gemini-flash-lite-latest</span>
+              <span id="modelTriggerId" class="combo-trigger-id" dir="ltr">gemini-3-flash-preview</span>
               <span id="modelTriggerBadge" class="rec-badge hidden">پیشنهادی</span>
             </span>
             <span class="combo-chevron" aria-hidden="true">▾</span>
@@ -217,8 +223,18 @@
     </section>
 
     <section class="card note">
-      <h2>حریم خصوصی</h2>
-      <p>فقط <strong>متن لایریک + عنوان و نام خوانندهٔ</strong> همان آهنگی که پخش می‌کنی به پرووایدرِ انتخابیِ خودت ارسال می‌شود؛ هیچ دادهٔ دیگری (حساب، تاریخچهٔ پخش و...) ارسال نمی‌شود. کش فقط روی همین مرورگر ذخیره می‌شود.</p>
+      <h2>حریم خصوصی و امنیت کلیدها</h2>
+      <p>فقط <strong>متن لایریک + عنوان و نام خوانندهٔ</strong> همان آهنگی که پخش می‌کنی به پرووایدرِ انتخابیِ خودت (یا سرور محلیِ خودت) ارسال می‌شود؛ هیچ دادهٔ دیگری (حساب، تاریخچهٔ پخش و...) ارسال نمی‌شود. کش فقط روی همین مرورگر ذخیره می‌شود.</p>
+      <p class="privacy-sub">کلیدهای API در فضای جداگانهٔ مرورگر (<code>storage.local</code>) نگهداری می‌شوند، هرگز در دسترس صفحهٔ Spotify یا پاپ‌آپ قرار نمی‌گیرند و فقط در هدر <code>Authorization: Bearer</code> ارسال می‌شوند. توجه شفاف: مرورگر دادهٔ <code>storage.local</code> را روی دیسک پروفایل به‌صورت رمزنگاری‌نشده نگه می‌دارد؛ اگر از دستگاه مشترک استفاده می‌کنی، هر زمان خواستی می‌توانی همهٔ کلیدها را همین‌جا حذف کنی.</p>
+      <div class="row danger-row">
+        <button id="clearKeysBtn" type="button" class="mini danger-btn">حذف همهٔ کلیدهای API ذخیره‌شده</button>
+        <div id="clearKeysConfirm" class="confirm-inline hidden" role="group" aria-label="تأیید حذف کلیدها">
+          <span class="confirm-text">همهٔ کلیدهای API حذف شوند؟</span>
+          <button id="clearKeysYes" type="button" class="mini danger-solid">بله، حذف شوند</button>
+          <button id="clearKeysNo" type="button" class="mini">انصراف</button>
+        </div>
+        <span class="hint" id="clearKeysStatus"></span>
+      </div>
     </section>
 
     <div id="saveBar">ذخیره شد</div>
