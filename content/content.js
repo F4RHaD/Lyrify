@@ -479,7 +479,11 @@
     // contrast: رنگ متضاد / مکمل خوانا نسبت به رنگ متن اصلی و پس‌زمینهٔ کارت
     if (cu) {
       const bgRgb = resolveBgColorRgb(el);
-      const compHex = cu.computeComplementaryColor(lineRgb || [255, 255, 255], bgRgb);
+      const satRaw = Number((state.settings || {}).translationContrastSaturation);
+      const satPct = (state.settings && state.settings.translationContrastSaturation !== undefined && !isNaN(satRaw))
+        ? Math.max(0, Math.min(150, Math.round(satRaw)))
+        : 100;
+      const compHex = cu.computeComplementaryColor(lineRgb || [255, 255, 255], bgRgb, satPct);
       div.style.setProperty("--lyrify-line-color", compHex);
     } else {
       div.style.setProperty("--lyrify-line-color", "#ffd166");

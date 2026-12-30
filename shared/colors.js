@@ -111,7 +111,7 @@
    * - اگر خط اصلی اشباع رنگی دارد: چرخش ۱۸۰ درجه در چرخ رنگ (مکمل واقعی)
    * - اگر خط اصلی سفید/خاکستری/سیاه است: مکمل رنگ پس‌زمینهٔ کارت (یا رنگ گرم/سرد متضاد روی زمینهٔ خنثی)
    * - سپس روشنایی طوری تنظیم می‌شود که کنتراست با پس‌زمینه حداقل ۴.۵ باشد. */
-  function computeComplementaryColor(textRgbInput, bgRgbInput) {
+  function computeComplementaryColor(textRgbInput, bgRgbInput, saturationPercent) {
     const textRgb = Array.isArray(textRgbInput) && textRgbInput.length >= 3
       ? textRgbInput
       : [255, 255, 255];
@@ -149,7 +149,19 @@
       candidate = hslToRgb({ h: compH, s: compS, l: compL });
       guard++;
     }
-    return rgbToHex(candidate);
+
+    const rawSat = (saturationPercent === undefined || saturationPercent === null || saturationPercent === "")
+      ? 100
+      : Number(saturationPercent);
+    const satPct = isNaN(rawSat) ? 100 : Math.max(0, Math.min(150, Math.round(rawSat)));
+    if (satPct === 100) {
+      return rgbToHex(candidate);
+    }
+    if (satPct === 0) {
+      return "#ffffff";
+    }
+    const scaledS = Math.max(0, Math.min(1, compS * (satPct / 100)));
+    return rgbToHex(hslToRgb({ h: compH, s: scaledS, l: compL }));
   }
 
   g.LyrifyColors = {

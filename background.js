@@ -30,6 +30,7 @@ const DEFAULTS = {
   translationFontCustom: "",        // نام فونت دلخواه
   translationSizePercent: 75,       // درصد نسبت به اندازهٔ خط اصلی (۳۰٪ تا ۱۵۰٪، پیش‌فرض ۷۵٪)
   translationColorMode: "custom",   // auto | contrast | custom
+  translationContrastSaturation: 100, // غلظت رنگ متضاد (۰ تا ۱۵۰، پیش‌فرض ۱۰۰)
   translationColor: "#ffffaa",      // رنگ پیش‌فرض ترجمه (#FFFFAA)
   translationOpacity: 85,           // شفافیت (٪)
   cacheEnabled: true,
@@ -50,7 +51,7 @@ const PUBLIC_SETTING_KEYS = [
   "targetLang", "style",
   "translationFont", "translationFontCustom",
   "translationSizePercent",
-  "translationColorMode", "translationColor", "translationOpacity",
+  "translationColorMode", "translationContrastSaturation", "translationColor", "translationOpacity",
   "cacheEnabled", "cacheMaxKB",
   "lrclibEnabled", "neteaseEnabled", "kugouEnabled", "lyricsOvhEnabled"
 ];
@@ -388,6 +389,10 @@ function sanitizePublicSettings(raw) {
   s.translationSizePercent = isNaN(pctRaw) ? DEFAULTS.translationSizePercent : Math.max(30, Math.min(150, Math.round(pctRaw)));
   const allowedColorModes = new Set(["custom", "auto", "contrast"]);
   s.translationColorMode = allowedColorModes.has(s.translationColorMode) ? s.translationColorMode : "custom";
+  const satRaw = Number(s.translationContrastSaturation);
+  s.translationContrastSaturation = (s.translationContrastSaturation === undefined || s.translationContrastSaturation === null || s.translationContrastSaturation === "" || isNaN(satRaw))
+    ? DEFAULTS.translationContrastSaturation
+    : Math.max(0, Math.min(150, Math.round(satRaw)));
   s.translationColor = (typeof s.translationColor === "string" && /^#[0-9a-f]{6}$/i.test(s.translationColor.trim()))
     ? s.translationColor.trim().toLowerCase()
     : DEFAULTS.translationColor;
@@ -723,9 +728,9 @@ function parseTranslation(raw, expected, inputLines) {
       if (srcTrim && !dst.trim()) {
         return { ok: false, reason: "dropped-line:" + i };
       }
-      // نشانه‌های صرفاً موسیقی/نماد باید بدون حذف باقی بمانند
-      if (/^[♪♫~\-–—*.°\s]+$/.test(srcTrim) && srcTrim.length > 0 && !dst.trim()) {
-        return { ok: false, reason: "marker-lost:" + i };
+      // نشانه‌های صرفاً موسیقی/علائم مجاز باید دقیقاً با همان محتوای اصلی برگردانده شوند
+      if (srcTrim && /^[♪♫♬♩♭♮♯🎵🎶~\-–—*.°•·…!?:;,/\\()[\]{}"'|\s]+$/.test(srcTrim) && dst !== src) {
+        return { ok: false, reason: "marker-mismatch:" + i };
       }
     }
   }
@@ -988,12 +993,16 @@ async function callProvider(settings, messages, opts) {
       const curRetryIdx = budget.retryIdx || 0;
       let waitMs;
       if (e.httpStatus === 429) {
-        waitMs = suggested > 0 ? Math.min(suggested, raCap) : computeBackoffWithJitter(backoff, curRetryIdx, raCap);
+        // برای ۴۲۹ فقط اگر Retry-After/retryDelay معتبر، ≤ سقف ۱۵ ثانیه و داخل Deadline باقی‌مانده باشد Retry می‌شود
+        if (suggested <= 0 || suggested > raCap) {
+          throw e;
+        }
+        waitMs = suggested;
         if (Date.now() + waitMs >= deadlineAt) {
-          // زمان انتظار با Deadline باقی‌مانده سازگار نیست → Retry نشود
           throw e;
         }
       } else {
+        // خطاهای موقت ۵xx، شبکه، Timeout و پاسخ نامعتبر (جدا از سیاست ۴۲۹)
         waitMs = suggested > 0 ? Math.min(suggested, raCap) : computeBackoffWithJitter(backoff, curRetryIdx, raCap);
         if (Date.now() + waitMs >= deadlineAt) {
           throw new Error("deadline-exceeded");
@@ -1652,9 +1661,21 @@ async function fetchModels(opts) {
   const filtered = filterUsableModels(providerId, rawEntries);
   const finalList = filtered.length ? filtered : filterUsableModels(providerId, prov.models);
 
-  cacheObj[cacheId] = { keyHash, models: finalList, t: Date.now() };
-  await storageSet({ [MODEL_CACHE_KEY]: cacheObj }).catch(() => {});
-  return { models: finalList, fromCache: false, live: true, fetchedAt: cacheObj[cacheId].t };
+  const fetchedAt = Date.now();
+  cacheObj[cacheId] = { keyHash, models: finalList, t: fetchedAt };
+  let cacheError = "";
+  try {
+    await storageSet({ [MODEL_CACHE_KEY]: cacheObj });
+  } catch (e) {
+    const safeErr = redactSecrets(String((e && e.message) || e), [apiKey]);
+    cacheError = safeErr;
+    if (typeof console !== "undefined" && typeof console.warn === "function") {
+      console.warn("[Lyrify] model cache save failed:", safeErr);
+    }
+  }
+  const result = { models: finalList, fromCache: false, live: true, fetchedAt };
+  if (cacheError) result.cacheError = cacheError;
+  return result;
 }
 
 async function warmupModelsOnce() {
@@ -1908,7 +1929,9 @@ async function handleRuntimeMessage(msg, sender) {
         return { ok: true, providers: PROVIDERS };
       case "models": {
         const mr = await fetchModels({ provider: msg.provider, apiKey: msg.apiKey, baseUrl: msg.baseUrl, force: !!msg.force });
-        return { ok: true, models: mr.models, fromCache: mr.fromCache, live: mr.live, fetchedAt: mr.fetchedAt };
+        const resp = { ok: true, models: mr.models, fromCache: mr.fromCache, live: mr.live, fetchedAt: mr.fetchedAt };
+        if (mr.cacheError) resp.cacheError = mr.cacheError;
+        return resp;
       }
       case "fetchExternalLyrics": {
         if (!msg.song || typeof msg.song !== "object" || typeof msg.song.title !== "string") {

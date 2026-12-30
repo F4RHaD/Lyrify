@@ -150,6 +150,7 @@ function readForm() {
     translationFontCustom: $("translationFontCustom").value.trim(),
     translationSizePercent: clampNum($("translationSizePercent").value, 30, 150, 75),
     translationColorMode: (["custom", "auto", "contrast"].includes($("translationColorMode").value)) ? $("translationColorMode").value : "custom",
+    translationContrastSaturation: clampNum($("translationContrastSaturation").value, 0, 150, 100),
     translationColor: ($("translationColor").value || "#ffffaa").toLowerCase(),
     translationOpacity: clampNum($("translationOpacity").value, 40, 100, 85),
     cacheEnabled: $("cacheEnabled").checked,
@@ -458,6 +459,9 @@ function syncAppearanceUI() {
 
   const colorMode = (["custom", "auto", "contrast"].includes($("translationColorMode").value)) ? $("translationColorMode").value : "custom";
   $("customColorField").classList.toggle("hidden", colorMode !== "custom");
+  $("contrastSaturationField").classList.toggle("hidden", colorMode !== "contrast");
+  const contrastSat = clampNum($("translationContrastSaturation").value, 0, 150, 100);
+  $("contrastSatVal").textContent = contrastSat + "%";
   const colorHex = ($("translationColor").value || "#ffffaa").toUpperCase();
   $("translationColorHex").textContent = colorHex;
 
@@ -477,8 +481,8 @@ function syncAppearanceUI() {
     colorLabel = "auto (#FFFFFF)";
   } else if (colorMode === "contrast") {
     const cu = (typeof globalThis !== "undefined" && globalThis.LyrifyColors) ? globalThis.LyrifyColors : null;
-    color = cu ? cu.computeComplementaryColor([255, 255, 255], [33, 47, 60]) : "#ffd166";
-    colorLabel = "contrast (" + color.toUpperCase() + ")";
+    color = cu ? cu.computeComplementaryColor([255, 255, 255], [33, 47, 60], contrastSat) : "#ffd166";
+    colorLabel = "contrast (" + color.toUpperCase() + ", sat " + contrastSat + "%)";
   }
   [$("previewTrCard"), $("previewTrFull")].forEach((el) => {
     if (!el) return;
@@ -532,9 +536,10 @@ async function autoLoadModelsOnce(providerId, apiKey, baseUrl) {
       }
       updateTriggerAndMeta();
       if (isDropdownOpen) renderModelList();
+      const cacheWarn = r.cacheError ? " (هشدار: ذخیرهٔ کش مدل‌ها ناموفق بود)" : "";
       $("modelStatusHint").textContent =
         (r.fromCache ? "فهرست آماده از کش — " : "فهرست مدل‌ها خودکار به‌روز شد — ") +
-        currentModels.length + (providerId === "custom" ? " مدل محلی" : " مدل عمومی");
+        currentModels.length + (providerId === "custom" ? " مدل محلی" : " مدل عمومی") + cacheWarn;
     } else if (r && !r.ok) {
       delete lastAutoFetchKey[providerId];
       $("modelStatusHint").textContent = providerId === "custom"
@@ -583,6 +588,7 @@ function applySettingsToForm() {
   $("translationSizePercent").value = String(pct);
   $("translationSizePercentRange").value = String(pct);
   $("translationColorMode").value = (["custom", "auto", "contrast"].includes(settings.translationColorMode)) ? settings.translationColorMode : "custom";
+  $("translationContrastSaturation").value = String(clampNum(settings.translationContrastSaturation, 0, 150, 100));
   $("translationColor").value = (settings.translationColor || "#ffffaa").toLowerCase();
   $("translationOpacity").value = String(clampNum(settings.translationOpacity, 40, 100, 85));
 
@@ -715,7 +721,7 @@ async function init() {
     debounceSave();
   });
 
-  ["translationFont", "translationFontCustom", "translationColorMode", "translationColor", "translationOpacity"].forEach((id) => {
+  ["translationFont", "translationFontCustom", "translationColorMode", "translationContrastSaturation", "translationColor", "translationOpacity"].forEach((id) => {
     $(id).addEventListener("input", () => { syncAppearanceUI(); debounceSave(); });
     $(id).addEventListener("change", () => { syncAppearanceUI(); debounceSave(); });
   });
