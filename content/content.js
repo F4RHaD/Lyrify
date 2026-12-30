@@ -1454,17 +1454,20 @@
 
   function applySpotifyTypography(card, fullView) {
     try {
-      const titleSample = document.querySelector("[data-testid='context-item-info-title']")
-        || document.querySelector("aside h1, aside h2, main h1");
+      const nativeLyricSample = document.querySelector("[data-testid='lyrics-line']:not(.lyrify-line-item):not(.lyrify-full-line), [data-testid='fullscreen-lyric']");
+      const nativeLyricFont = nativeLyricSample ? (window.getComputedStyle(nativeLyricSample).fontFamily || "").trim() : "";
       const rootStyle = window.getComputedStyle(document.documentElement);
       const bodyStyle = window.getComputedStyle(document.body);
-      const sampleFont = titleSample ? (window.getComputedStyle(titleSample).fontFamily || "").trim() : "";
       const titleStack = rootStyle.getPropertyValue("--encore-title-font-stack").trim()
         || bodyStyle.getPropertyValue("--encore-title-font-stack").trim();
+      const displayEl = document.querySelector("main h1, [class*='encore-text-display'], [class*='encore-text-title'], aside h1, aside h2");
+      const displayFont = displayEl ? (window.getComputedStyle(displayEl).fontFamily || "").trim() : "";
+      const trackSample = document.querySelector("[data-testid='context-item-info-title']");
+      const trackFont = trackSample ? (window.getComputedStyle(trackSample).fontFamily || "").trim() : "";
       const bodyStack = rootStyle.getPropertyValue("--encore-body-font-stack").trim()
         || bodyStyle.getPropertyValue("--encore-body-font-stack").trim();
       const bodyFont = (bodyStyle.fontFamily || "").trim();
-      const fontStack = sampleFont || titleStack || bodyStack || bodyFont || "";
+      const fontStack = nativeLyricFont || titleStack || displayFont || bodyStack || trackFont || bodyFont || "";
       if (fontStack) {
         if (card) card.style.setProperty("--lyrify-font-family", fontStack);
         if (fullView) fullView.style.setProperty("--lyrify-font-family", fontStack);

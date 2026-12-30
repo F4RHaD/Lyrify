@@ -35,7 +35,7 @@
 ### روش دائمی — نیاز به Firefox Developer Edition یا ESR
 
 1. `about:config` را باز کن، `xpinstall.signatures.required` را پیدا و روی `false` بگذار
-2. `about:addons` → آیکون چرخ‌دنده → **Install Add-on From File...** → فایل `lyrify-1.1.37.zip` را انتخاب کن ([دانلود مستقیم از ریلیزهای گیت‌هاب](https://github.com/F4RHaD/Lyrify/releases/download/v1.1.37/lyrify-1.1.37.zip) یا [صفحهٔ همهٔ ریلیزها](https://github.com/F4RHaD/Lyrify/releases))
+2. `about:addons` → آیکون چرخ‌دنده → **Install Add-on From File...** → فایل `lyrify-1.1.38.zip` را انتخاب کن ([دانلود مستقیم از ریلیزهای گیت‌هاب](https://github.com/F4RHaD/Lyrify/releases/download/v1.1.38/lyrify-1.1.38.zip) یا [صفحهٔ همهٔ ریلیزها](https://github.com/F4RHaD/Lyrify/releases))
 
 نکتهٔ صادقانه: این افزونه امضای موزیلا ندارد (ساختهٔ شخصی است)، و فایرفاکسِ Release معمولی اجازهٔ نصب دائمی افزودنی امضانشده نمی‌دهد؛ برای همین روی Developer Edition/ESR دائمی می‌شود و روی Release فقط موقت. خودِ کد اپن‌سورس و کاملاً قابل بازبینی است.
 
@@ -135,6 +135,10 @@ lyrify/
 ---
 
 ## تاریخچهٔ تغییرات
+
+**۱.۱.۳۸**
+
+- **هم‌سایزی و هم‌فونتی کامل لایریک سفارشی در نمای بزرگ‌شده و تمام‌صفحه با اسپاتیفای**: اصلاح اندازهٔ فونت `#lyrify-full-view` از مقدار کوچک و ثابت `36px` به مقیاس پویا و واکنش‌گرا در نمای بزرگ (`clamp(2.25rem, 3.4vw, 3.5rem)`) و تمام‌صفحه (`clamp(2.75rem, 4.1vw, 4.25rem)` تا `68px`)، عرض و فاصله‌گذاری هم‌شکل `/lyrics` و اولویت‌دادن واقعی به فونت عنوان اسپاتیفای (`--encore-title-font-stack` / `SpotifyMixUITitle`)
 
 **۱.۱.۳۷**
 

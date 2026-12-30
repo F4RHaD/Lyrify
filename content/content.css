@@ -1046,9 +1046,9 @@ html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal
 /* ---------------- نمای بزرگ / تمام‌صفحه لایریک ---------------- */
 #lyrify-full-view {
   --lyrics-color-active: #ffffff;
-  --lyrics-color-inactive: rgba(255, 255, 255, 0.84);
-  --lyrics-color-passed: rgba(255, 255, 255, 0.42);
-  --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, var(--encore-body-font-stack, SpotifyMixUITitle, SpotifyMixUITitle-Arab, SpotifyMixUI, SpotifyMixUI-Arab, CircularSp, CircularSp-Arab, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif)));
+  --lyrics-color-inactive: rgba(255, 255, 255, 0.78);
+  --lyrics-color-passed: rgba(255, 255, 255, 0.44);
+  --lyrify-font: var(--lyrify-font-family, var(--encore-title-font-stack, SpotifyMixUITitle, SpotifyMixUITitle-Arab, CircularSpTitle, CircularSp-Arab, SpotifyMixUI, SpotifyMixUI-Arab, "Spotify Circular", -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif));
   position: fixed !important;
   top: var(--lyrify-full-top, 0px) !important;
   left: 0 !important;
@@ -1059,7 +1059,7 @@ html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal
   background: #121212;
   overflow-y: auto !important;
   overflow-x: hidden !important;
-  padding: 24px 48px 46vh !important;
+  padding: 28px clamp(32px, 7vw, 112px) 46vh !important;
   box-sizing: border-box !important;
   display: flex !important;
   flex-direction: column !important;
@@ -1075,6 +1075,7 @@ html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal
   right: 0 !important;
   width: 100% !important;
   height: 100% !important;
+  padding: 36px clamp(44px, 8vw, 132px) 46vh !important;
 }
 
 #lyrify-full-view .lyrify-full-topbar {
@@ -1084,7 +1085,7 @@ html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal
   display: flex !important;
   justify-content: space-between !important;
   align-items: center !important;
-  margin-bottom: 16px !important;
+  margin-bottom: 28px !important;
   z-index: 2 !important;
   pointer-events: none !important;
 }
@@ -1136,26 +1137,48 @@ html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal
 
 #lyrify-full-view .lyrify-full-inner {
   width: 100% !important;
-  max-width: 900px !important;
+  max-width: min(1160px, 88vw) !important;
   margin: 0 auto !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: flex-start !important;
 }
 
+#lyrify-full-view:fullscreen .lyrify-full-inner,
+#lyrify-full-view.is-browser-fullscreen .lyrify-full-inner {
+  max-width: min(1280px, 88vw) !important;
+}
+
 #lyrify-full-view .lyrify-full-line {
   font-family: var(--lyrify-font) !important;
-  font-size: 2.25rem !important;
+  font-size: clamp(2.25rem, 3.4vw, 3.5rem) !important;
   font-weight: 700 !important;
-  line-height: 1.32 !important;
-  letter-spacing: -0.03em !important;
-  margin-bottom: 24px !important;
+  line-height: 1.26 !important;
+  letter-spacing: -0.035em !important;
+  margin-bottom: 0.62em !important;
   width: 100% !important;
   text-align: left !important;
+  white-space: normal !important;
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
   color: var(--lyrics-color-inactive) !important;
-  opacity: 0.9 !important;
+  opacity: 0.92 !important;
   transition: opacity 0.22s ease, color 0.22s ease !important;
   cursor: default !important;
+}
+
+#lyrify-full-view:fullscreen .lyrify-full-line,
+#lyrify-full-view.is-browser-fullscreen .lyrify-full-line {
+  font-size: clamp(2.75rem, 4.1vw, 4.25rem) !important;
+  line-height: 1.24 !important;
+  letter-spacing: -0.04em !important;
+  margin-bottom: 0.65em !important;
+}
+
+@media (max-width: 768px) {
+  #lyrify-full-view .lyrify-full-line {
+    font-size: clamp(1.75rem, 5.2vw, 2.35rem) !important;
+  }
 }
 
 #lyrify-full-view .lyrify-full-line.fal-active {
