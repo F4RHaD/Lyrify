@@ -678,11 +678,12 @@
       sweep();
       if (!state.busy &&
           state.status !== "persian" &&
-          state.status !== "off" && state.status !== "notfound" &&
+          state.status !== "off" &&
           Date.now() > state.errorUntil) {
         const els = gatherSourceEls();
         const real = els.map(getOriginalText).filter(isTranslatable);
-        if (real.length >= 2 && (!state.map.size || real.some((t) => !state.map.has(t)))) {
+        if (real.length >= 2 && (state.status === "notfound" || !state.map.size || real.some((t) => !state.map.has(t)))) {
+          if (state.status === "notfound") state.status = "idle";
           scheduleGather(250);
         }
       }
@@ -733,6 +734,7 @@
     const candidates = [
       ...document.querySelectorAll("[data-testid='NPV_Panel_OpenDiv']"),
       ...document.querySelectorAll("aside[aria-label='Now playing view']"),
+      ...document.querySelectorAll("aside[aria-label*='Now playing' i]"),
       ...document.querySelectorAll("[data-testid='right-sidebar']"),
       ...document.querySelectorAll(".Root__right-sidebar")
     ];
@@ -741,13 +743,17 @@
       if (isElementVisible(el, 160, 160)) return el;
     }
 
-    const asides = Array.from(document.querySelectorAll("aside"));
+    const asides = Array.from(document.querySelectorAll("aside, [role='complementary']"));
     for (let i = asides.length - 1; i >= 0; i--) {
       const el = asides[i];
+      if (el.closest("[data-testid='now-playing-bar'], footer[data-testid='now-playing-bar']")) continue;
       if (el.querySelector("nav, [data-testid='rootlist-container'], [aria-label*='Your Library'], [aria-label*='کتابخانه']")) {
         continue;
       }
-      if (el.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image'], .YobB51jI5MqFtV09iBY1, .hBu1dzpHunsLI149874p, [data-overlayscrollbars-viewport]") && isElementVisible(el, 160, 160)) {
+      if (
+        el.querySelector("[data-testid='context-item-info-title'], [data-testid='cover-art-image'], [data-testid*='lyrics'], .YobB51jI5MqFtV09iBY1, .hBu1dzpHunsLI149874p, [data-overlayscrollbars-viewport]") &&
+        isElementVisible(el, 160, 160)
+      ) {
         return el;
       }
     }
@@ -2367,21 +2373,29 @@
     b.addEventListener("click", onButtonClick, true);
   }
 
+  const LYRICS_HEADING_RE = /^(?:lyrics(?:\s+preview)?|متن\s*ترانه)$/i;
+
   function findNativeLyricsHeading(sec) {
     if (!sec) return null;
     const candidates = Array.from(sec.querySelectorAll("h1, h2, h3, h4, span, p, div"));
     let best = null;
     for (const el of candidates) {
-      if (el.id === "fal-btn" || (el.closest && el.closest("#fal-btn, #fal-popover, #fal-error-chip, .fal-translation, [data-testid='lyrics-line'], [data-testid='fullscreen-lyric']"))) continue;
+      if (
+        el.id === "fal-btn" ||
+        el.tagName === "BUTTON" ||
+        (el.closest && el.closest("#fal-btn, #fal-popover, #fal-error-chip, .fal-translation, [data-testid='lyrics-line'], [data-testid='fullscreen-lyric'], [data-testid='context-item-info-title'], [data-testid='context-item-info-subtitles'], button, a"))
+      ) {
+        continue;
+      }
       if (!isElementVisible(el, 16, 10)) continue;
       const hasSubHeading = Array.from(el.children || []).some((ch) => {
         if (ch.id === "fal-btn") return false;
         const subTxt = readCleanText(ch);
-        return /^(?:lyrics|متن ترانه)$/i.test(subTxt);
+        return LYRICS_HEADING_RE.test(subTxt);
       });
       if (hasSubHeading) continue;
       const t = readCleanText(el);
-      if (/^(?:lyrics|متن ترانه)$/i.test(t)) {
+      if (LYRICS_HEADING_RE.test(t)) {
         best = el;
         break;
       }
@@ -2389,15 +2403,77 @@
     return best;
   }
 
+  function isCollapsedOrExpandedLyricsContainer(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.matches("[data-testid*='lyrics'], [aria-label*='Lyrics' i], [aria-label*='لایریک']")) return true;
+    if (el.querySelector("[data-testid*='lyrics'], [data-testid='lyrics-line'], [style*='--lyrics-color-background']")) return true;
+    const btns = el.querySelectorAll("button, a[role='button']");
+    for (const btn of btns) {
+      const txt = [btn.textContent || "", btn.getAttribute("aria-label") || "", btn.getAttribute("title") || ""].join(" ").toLowerCase();
+      if (/(?:show\s+lyrics|show\s+more|نمایش\s+متن|نمایش\s+بیشتر)/.test(txt)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function findSidebarLyricsHeadingTarget(npvScope) {
+    const scope = npvScope || document;
+    const explicitSections = Array.from(scope.querySelectorAll(
+      "[data-testid='lyrics-npv-section'], [data-testid*='lyrics-npv'], [data-testid*='lyrics-card'], section[aria-label*='Lyrics' i], section[aria-label*='لایریک'], div[aria-label*='Lyrics' i]"
+    )).filter((s) =>
+      !s.closest("#lyrify-native-card, #lyrify-full-view, [data-testid='now-playing-bar'], [data-testid='global-nav-bar']") &&
+      isElementVisible(s, 80, 32)
+    );
+    for (const sec of explicitSections) {
+      const h = findNativeLyricsHeading(sec);
+      if (h) return { sec, headingEl: h };
+    }
+
+    // حالت جمع‌شده (قبل از زدن Show more / Show lyrics): حتی اگر data-testid اختصاصی lyrics-npv-section نباشد
+    const rs = (scope === document) ? findRightSidebar() : scope;
+    if (rs && isElementVisible(rs, 120, 80)) {
+      const candidates = Array.from(rs.querySelectorAll("h1, h2, h3, h4, span, p, div"));
+      for (const el of candidates) {
+        if (
+          el.id === "fal-btn" ||
+          el.tagName === "BUTTON" ||
+          (el.closest && el.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-popover, #fal-error-chip, .fal-translation, [data-testid='lyrics-line'], [data-testid='context-item-info-title'], [data-testid='context-item-info-subtitles'], button, a"))
+        ) {
+          continue;
+        }
+        if (!isElementVisible(el, 16, 10)) continue;
+        const hasSubHeading = Array.from(el.children || []).some((ch) => ch.id !== "fal-btn" && LYRICS_HEADING_RE.test(readCleanText(ch)));
+        if (hasSubHeading) continue;
+        const t = readCleanText(el);
+        if (!LYRICS_HEADING_RE.test(t)) continue;
+
+        let cardSec = el.parentElement;
+        for (let depth = 0; depth < 6 && cardSec && cardSec !== rs; depth++) {
+          if (isCollapsedOrExpandedLyricsContainer(cardSec)) {
+            return { sec: cardSec, headingEl: el };
+          }
+          cardSec = cardSec.parentElement;
+        }
+      }
+    }
+    return null;
+  }
+
   function hasSidebarLyricsHeadingVisible() {
     const card = document.getElementById("lyrify-native-card");
     if (card && card.isConnected && isCardVisiblyRendered(card)) return true;
     const rs = findRightSidebar();
-    const npvScope = rs || document;
-    const npvSections = Array.from(npvScope.querySelectorAll("[data-testid='lyrics-npv-section']")).filter(
-      (s) => !s.closest("#lyrify-native-card, #lyrify-full-view") && isElementVisible(s, 80, 40)
-    );
-    return npvSections.some((sec) => !!findNativeLyricsHeading(sec));
+    return !!findSidebarLyricsHeadingTarget(rs || document);
+  }
+
+  function hasActiveSong() {
+    if (document.getElementById("lyrify-full-view")) return true;
+    if (state.trackId || state.title) return true;
+    const info = readSongInfo();
+    if (info && (info.trackId || info.title)) return true;
+    if (hasRealNativeLyrics(document)) return true;
+    return false;
   }
 
   function parseRgbTuple(str) {
@@ -2454,6 +2530,36 @@
     syncBtnCardTheme(b);
   }
 
+  function hideToggleButton(b, fallbackMode, shouldClosePopover) {
+    if (!b) return;
+    b.dataset.keepHidden = "1";
+    b.classList.add("fal-idle-hidden");
+    if (fallbackMode) applyBtnModeClass(b, fallbackMode);
+    if (shouldClosePopover && popoverOpen) closePopover();
+    repositionOverlays();
+  }
+
+  function revealBtnWithEase(b, shouldEase) {
+    if (!b) return;
+    delete b.dataset.keepHidden;
+    if (!shouldEase) {
+      b.classList.remove("fal-idle-hidden");
+      return;
+    }
+    if (!b.classList.contains("fal-idle-hidden")) {
+      b.classList.add("fal-idle-hidden");
+    }
+    try { void b.offsetWidth; } catch (e) {}
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (!b.isConnected || b.dataset.keepHidden === "1") return;
+        b.classList.remove("fal-idle-hidden");
+      });
+    } else {
+      b.classList.remove("fal-idle-hidden");
+    }
+  }
+
   function placeToggleButton(btnArg) {
     const b = btnArg || document.getElementById("fal-btn") || toggleBtnEl;
     if (!b) return;
@@ -2467,11 +2573,13 @@
     }
 
     updateFloatOffsets();
+    const wasConnected = b.isConnected;
+    const prevParent = b.parentElement;
+    const wasHidden = b.classList.contains("fal-idle-hidden") || b.dataset.keepHidden === "1";
 
     const full = document.getElementById("lyrify-full-view");
     if (full && full.isConnected) {
       wasDockedInSpotifyToolbar = false;
-      b.classList.remove("fal-idle-hidden");
       const controls = full.querySelector(".lyrify-full-controls");
       if (controls) {
         if (b.parentElement !== controls) {
@@ -2482,7 +2590,17 @@
         if (b.parentElement !== full) full.appendChild(b);
         applyBtnModeClass(b, "fal-mode-float-tr");
       }
+      revealBtnWithEase(b, !wasConnected || wasHidden || prevParent !== b.parentElement);
       repositionOverlays();
+      return;
+    }
+
+    // وقتی هنوز هیچ آهنگی پخش نشده، دکمه را کلاً مخفی نگه دار (تا در گوشهٔ قدیمی ظاهر نشود)
+    if (!hasActiveSong()) {
+      wasDockedInSpotifyToolbar = false;
+      const rootTarget = getOverlayRoot();
+      if (b.parentElement !== rootTarget) rootTarget.appendChild(b);
+      hideToggleButton(b, "fal-mode-float-bl", true);
       return;
     }
 
@@ -2507,7 +2625,7 @@
       );
       if (stillHasToolbarBtn) {
         wasDockedInSpotifyToolbar = true;
-        b.classList.remove("fal-idle-hidden");
+        revealBtnWithEase(b, !wasConnected || wasHidden);
         repositionOverlays();
         return;
       }
@@ -2525,61 +2643,73 @@
         container.appendChild(b);
       }
       wasDockedInSpotifyToolbar = true;
-      b.classList.remove("fal-idle-hidden");
       applyBtnModeClass(b, "fal-mode-full-bar");
+      revealBtnWithEase(b, !wasConnected || wasHidden || prevParent !== b.parentElement);
       repositionOverlays();
       return;
     }
 
-    if (!inFullscreenLikeView && hasSidebarLyricsHeadingVisible()) {
-      wasDockedInSpotifyToolbar = false;
-      b.classList.remove("fal-idle-hidden");
+    if (!inFullscreenLikeView) {
       const card = document.getElementById("lyrify-native-card");
       if (card && card.isConnected && isCardVisiblyRendered(card)) {
+        wasDockedInSpotifyToolbar = false;
         const titleWrap = card.querySelector(".lyrify-card-title-wrap");
         if (titleWrap) {
           if (b.parentElement !== titleWrap) titleWrap.appendChild(b);
           applyBtnModeClass(b, "fal-mode-docked");
+          revealBtnWithEase(b, !wasConnected || wasHidden || prevParent !== b.parentElement);
           repositionOverlays();
           return;
         }
       }
 
       const rs = findRightSidebar();
-      const npvScope = rs || document;
-      const npvSections = Array.from(npvScope.querySelectorAll("[data-testid='lyrics-npv-section']")).filter(
-        (s) => !s.closest("#lyrify-native-card, #lyrify-full-view") && isElementVisible(s, 80, 40)
-      );
-      for (const sec of npvSections) {
-        const headingEl = findNativeLyricsHeading(sec);
-        if (headingEl) {
-          const parent = headingEl.parentElement;
-          const isDedicatedHeaderBar = parent &&
-            parent !== sec &&
-            parent.children.length <= 4 &&
-            !parent.querySelector(LINE_SEL) &&
-            (parent.getBoundingClientRect().height || 0) < 64;
+      const targetHeading = findSidebarLyricsHeadingTarget(rs || document);
+      if (targetHeading && targetHeading.headingEl) {
+        wasDockedInSpotifyToolbar = false;
+        const { sec, headingEl } = targetHeading;
+        const parent = headingEl.parentElement;
+        const isDedicatedHeaderBar = parent &&
+          parent !== sec &&
+          parent.children.length <= 4 &&
+          !parent.querySelector(LINE_SEL) &&
+          (parent.getBoundingClientRect().height || 0) < 64;
 
-          let justifySpaceBetween = false;
-          if (isDedicatedHeaderBar) {
-            try {
-              justifySpaceBetween = window.getComputedStyle(parent).justifyContent === "space-between";
-            } catch (e) {}
-          }
-
-          if (isDedicatedHeaderBar && !justifySpaceBetween) {
-            parent.classList.add("fal-npv-header-row");
-            if (b.parentElement !== parent || headingEl.nextElementSibling !== b) {
-              headingEl.insertAdjacentElement("afterend", b);
-            }
-          } else {
-            headingEl.classList.add("fal-npv-header-row");
-            if (b.parentElement !== headingEl) headingEl.appendChild(b);
-          }
-          applyBtnModeClass(b, "fal-mode-docked");
-          repositionOverlays();
-          return;
+        let justifySpaceBetween = false;
+        if (isDedicatedHeaderBar) {
+          try {
+            justifySpaceBetween = window.getComputedStyle(parent).justifyContent === "space-between";
+          } catch (e) {}
         }
+        const hasBtnSibling = !!(isDedicatedHeaderBar && parent && Array.from(parent.children || []).some((ch) =>
+          ch !== b && ch !== headingEl && (ch.tagName === "BUTTON" || (ch.querySelector && ch.querySelector("button")))
+        ));
+        let flexGrowHeading = false;
+        try {
+          flexGrowHeading = parseFloat(window.getComputedStyle(headingEl).flexGrow || "0") > 0;
+        } catch (e) {}
+
+        if (isDedicatedHeaderBar && !justifySpaceBetween && !hasBtnSibling && !flexGrowHeading) {
+          parent.classList.add("fal-npv-header-row");
+          if (b.parentElement !== parent || headingEl.nextElementSibling !== b) {
+            headingEl.insertAdjacentElement("afterend", b);
+          }
+        } else {
+          headingEl.classList.add("fal-npv-header-row");
+          if (b.parentElement !== headingEl) headingEl.appendChild(b);
+        }
+        applyBtnModeClass(b, "fal-mode-docked");
+        revealBtnWithEase(b, !wasConnected || wasHidden || prevParent !== b.parentElement);
+        repositionOverlays();
+        return;
+      }
+
+      // اگر سایدبار راست باز است و هنوز در حال آماده‌سازی کارت لایریک هستیم، پیش از ظاهرشدن در گوشهٔ پایین صبر کن
+      if (rs && isElementVisible(rs, 160, 160) && (state.status === "idle" || state.status === "searching")) {
+        const rootTarget = getOverlayRoot();
+        if (b.parentElement !== rootTarget) rootTarget.appendChild(b);
+        hideToggleButton(b, "fal-mode-float-bl", false);
+        return;
       }
     }
 
@@ -2590,21 +2720,20 @@
 
     const idleHiddenInFs = !isSpotifyBottomChromeVisible() && (inFullscreenLikeView || wasDockedInSpotifyToolbar);
     if (idleHiddenInFs) {
-      b.classList.add("fal-idle-hidden");
-      applyBtnModeClass(b, inFullscreenLikeView ? "fal-mode-float-tr" : "fal-mode-float-bl");
-      repositionOverlays();
+      hideToggleButton(b, inFullscreenLikeView ? "fal-mode-float-tr" : "fal-mode-float-bl", false);
       return;
     }
 
     wasDockedInSpotifyToolbar = false;
-    b.classList.remove("fal-idle-hidden");
     if (inFullscreenLikeView) {
       applyBtnModeClass(b, "fal-mode-float-tr");
+      revealBtnWithEase(b, !wasConnected || wasHidden || prevParent !== b.parentElement);
       repositionOverlays();
       return;
     }
 
     applyBtnModeClass(b, "fal-mode-float-bl");
+    revealBtnWithEase(b, !wasConnected || wasHidden || prevParent !== b.parentElement);
     repositionOverlays();
   }
 
@@ -2619,6 +2748,8 @@
     const b = document.createElement("button");
     b.id = "fal-btn";
     b.type = "button";
+    b.className = "fal-idle-hidden";
+    b.dataset.keepHidden = "1";
     b.setAttribute("aria-label", "Lyrify");
     b.setAttribute("aria-haspopup", "dialog");
     b.setAttribute("aria-expanded", "false");
@@ -3172,7 +3303,7 @@
     if (!b) return;
     ensureBtnIcon(b);
     const isOnLight = b.classList.contains("fal-on-light");
-    const wasIdleHidden = b.classList.contains("fal-idle-hidden");
+    const wasIdleHidden = b.classList.contains("fal-idle-hidden") || b.dataset.keepHidden === "1";
     b.className = "fal-" + kind + " " + activeBtnMode + (isOnLight ? " fal-on-light" : "") + (wasIdleHidden ? " fal-idle-hidden" : "");
     const hasLines = !!gatherSourceEls().length;
     b.classList.toggle("fal-idlepage", !hasLines && kind !== "searching" && kind !== "error");
