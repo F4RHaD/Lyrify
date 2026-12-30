@@ -29,6 +29,20 @@
   cursor: text;
 }
 
+html[data-lyrify-color-mode="auto"] .fal-translation,
+html[data-lyrify-color-mode="auto"] .lyrify-line-item .fal-translation,
+html[data-lyrify-color-mode="auto"] .lyrify-line-item.fal-active .fal-translation,
+html[data-lyrify-color-mode="auto"] #lyrify-full-view .lyrify-full-line .fal-translation {
+  color: var(--lyrify-line-color, inherit) !important;
+}
+
+html[data-lyrify-color-mode="contrast"] .fal-translation,
+html[data-lyrify-color-mode="contrast"] .lyrify-line-item .fal-translation,
+html[data-lyrify-color-mode="contrast"] .lyrify-line-item.fal-active .fal-translation,
+html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal-translation {
+  color: var(--lyrify-line-color, #ffd166) !important;
+}
+
 .fal-translation.fal-rtl-line {
   text-align: right;
 }
@@ -85,7 +99,8 @@
   bottom: 102px;
   left: 18px;
   right: auto;
-  z-index: 2147483000;
+  z-index: 2147483600;
+  pointer-events: auto !important;
   direction: rtl;
   display: inline-flex;
   align-items: center;
@@ -113,10 +128,11 @@
 
 #fal-btn.fal-mode-float-bl {
   position: fixed !important;
-  bottom: 102px !important;
+  bottom: var(--lyrify-float-bottom, 102px) !important;
   left: 18px !important;
   right: auto !important;
-  z-index: 2147483000 !important;
+  z-index: 2147483600 !important;
+  pointer-events: auto !important;
 }
 
 #fal-btn.fal-mode-full {
@@ -124,7 +140,8 @@
   bottom: calc(var(--lyrify-full-bottom, 0px) + 18px) !important;
   left: 20px !important;
   right: auto !important;
-  z-index: 2147482500 !important;
+  z-index: 2147483600 !important;
+  pointer-events: auto !important;
   background: rgba(0, 0, 0, 0.34) !important;
   border-color: rgba(255, 255, 255, 0.2) !important;
 }
@@ -249,10 +266,10 @@
 /* پیام خطای خوانا (پایین سمت چپ) */
 #fal-toast {
   position: fixed;
-  bottom: 146px;
+  bottom: calc(var(--lyrify-float-bottom, 102px) + 44px);
   left: 18px;
   right: auto;
-  z-index: 2147483100;
+  z-index: 2147483640;
   direction: rtl;
   unicode-bidi: isolate;
   font-family: SpotifyMixUI, SpotifyMixUI-Arab, "Segoe UI", Tahoma, sans-serif;

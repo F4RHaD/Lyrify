@@ -408,6 +408,90 @@
     system: '"Segoe UI", Tahoma, Arial, sans-serif'
   };
 
+  function getColorMode(cfg) {
+    const m = (cfg || state.settings || {}).translationColorMode;
+    return (m === "auto" || m === "contrast") ? m : "custom";
+  }
+
+  function colorApi() {
+    return (typeof globalThis !== "undefined" && globalThis.LyrifyColors) ? globalThis.LyrifyColors : null;
+  }
+
+  function resolveLineColorRgb(el) {
+    const cu = colorApi();
+    if (!cu || !el) return null;
+    try {
+      const cs = window.getComputedStyle(el);
+      const direct = cu.parseColorRgb(cs.color);
+      if (direct) return direct;
+      const children = el.querySelectorAll("span, p, div");
+      for (const ch of children) {
+        if (ch.classList && ch.classList.contains("fal-translation")) continue;
+        const txt = (ch.textContent || "").trim();
+        if (!txt) continue;
+        const cRgb = cu.parseColorRgb(window.getComputedStyle(ch).color);
+        if (cRgb) return cRgb;
+      }
+      const cssAct = cu.parseColorRgb(cs.getPropertyValue("--lyrics-color-active"));
+      if (cssAct) return cssAct;
+    } catch (e) {}
+    return null;
+  }
+
+  function resolveBgColorRgb(el) {
+    const cu = colorApi();
+    if (!cu) return [24, 24, 24];
+    let node = el;
+    for (let i = 0; i < 10 && node && node !== document.documentElement; i++) {
+      try {
+        const cs = window.getComputedStyle(node);
+        const bg = cu.parseColorRgb(cs.backgroundColor);
+        if (bg) return bg;
+        const cssBg = cu.parseColorRgb(cs.getPropertyValue("--lyrics-color-background"));
+        if (cssBg) return cssBg;
+      } catch (e) {}
+      node = node.parentElement;
+    }
+    if (state.extractedCardColor) {
+      const ext = cu.parseColorRgb(state.extractedCardColor);
+      if (ext) return ext;
+    }
+    return [24, 24, 24];
+  }
+
+  function applyLineColorMode(el, div) {
+    if (!el || !div) return;
+    const mode = getColorMode();
+    if (mode === "custom") {
+      div.style.removeProperty("--lyrify-line-color");
+      return;
+    }
+    const cu = colorApi();
+    const lineRgb = resolveLineColorRgb(el);
+    if (mode === "auto") {
+      if (cu && lineRgb) {
+        div.style.setProperty("--lyrify-line-color", cu.rgbToHex(lineRgb));
+      } else {
+        div.style.removeProperty("--lyrify-line-color");
+      }
+      return;
+    }
+    // contrast: رنگ متضاد / مکمل خوانا نسبت به رنگ متن اصلی و پس‌زمینهٔ کارت
+    if (cu) {
+      const bgRgb = resolveBgColorRgb(el);
+      const compHex = cu.computeComplementaryColor(lineRgb || [255, 255, 255], bgRgb);
+      div.style.setProperty("--lyrify-line-color", compHex);
+    } else {
+      div.style.setProperty("--lyrify-line-color", "#ffd166");
+    }
+  }
+
+  function syncAllLineColors() {
+    document.querySelectorAll(".fal-translation").forEach((div) => {
+      if (div.parentElement) applyLineColorMode(div.parentElement, div);
+    });
+  }
+
   function applyTranslationAppearance(s) {
     const cfg = s || state.settings || {};
     const root = document.documentElement;
@@ -428,17 +512,18 @@
       : Math.max(30, Math.min(150, Math.round(pctRaw)));
     const sizeVal = pct + "%";
 
-    const colorVal = (cfg.translationColorMode === "auto")
-      ? "inherit"
-      : (String(cfg.translationColor || "#ffffaa").trim() || "#ffffaa");
+    const colorMode = getColorMode(cfg);
+    root.dataset.lyrifyColorMode = colorMode;
+    const customHex = String(cfg.translationColor || "#ffffaa").trim() || "#ffffaa";
 
     const opRaw = Number(cfg.translationOpacity);
     const op = isNaN(opRaw) ? 85 : Math.max(40, Math.min(100, Math.round(opRaw)));
 
     root.style.setProperty("--lyrify-tr-font", fontVal);
     root.style.setProperty("--lyrify-tr-size", sizeVal);
-    root.style.setProperty("--lyrify-tr-color", colorVal);
+    root.style.setProperty("--lyrify-tr-color", customHex);
     root.style.setProperty("--lyrify-tr-opacity", String(op / 100));
+    syncAllLineColors();
   }
 
   async function loadSettings() {
@@ -473,6 +558,7 @@
     }
     if (el.dataset.faText === h && existing) {
       if (existing.textContent !== fa) existing.textContent = fa;
+      applyLineColorMode(el, existing);
       return; // همان خط با ترجمهٔ به‌روز قبلاً تزریق شده
     }
 
@@ -494,6 +580,7 @@
       }
     } catch (e) {}
     el.appendChild(div);
+    applyLineColorMode(el, div);
   }
 
   let isSweeping = false;
@@ -875,6 +962,9 @@
         el.classList.add("fal-inactive");
       }
     });
+    if (getColorMode() !== "custom") {
+      syncAllLineColors();
+    }
   }
 
   let sidebarObserver = null;
@@ -1242,6 +1332,9 @@
       if (colors.inactiveColor) fullView.style.setProperty("--lyrics-color-inactive", colors.inactiveColor);
       if (colors.activeColor) fullView.style.setProperty("--lyrics-color-active", colors.activeColor);
       if (colors.passedColor) fullView.style.setProperty("--lyrics-color-passed", colors.passedColor);
+    }
+    if (getColorMode() !== "custom") {
+      syncAllLineColors();
     }
     placeToggleButton();
   }
@@ -1798,6 +1891,35 @@
 
   let toggleBtnEl = null;
   let activeBtnMode = "fal-mode-float-bl";
+  let btnPointerDownAt = 0;
+
+  function updateFloatBottomOffset() {
+    const root = document.documentElement;
+    if (!root || !root.style) return;
+    let bottomPx = 102;
+    const bar = queryFirst(["aside[aria-label='Now playing bar']", "footer[data-testid='now-playing-bar']", "[data-testid='now-playing-bar']", ".Root__now-playing-bar"]);
+    if (bar) {
+      const r = bar.getBoundingClientRect();
+      if (r.height > 20 && r.top > window.innerHeight * 0.45 && r.top <= window.innerHeight) {
+        bottomPx = Math.max(88, Math.round((window.innerHeight - r.top) + 14));
+      }
+    }
+    root.style.setProperty("--lyrify-float-bottom", bottomPx + "px");
+  }
+
+  function bindButtonEvents(b) {
+    if (!b || b._lyrifyBound) return;
+    b._lyrifyBound = true;
+    b.addEventListener("pointerdown", (e) => {
+      btnPointerDownAt = Date.now();
+      e.stopPropagation();
+    }, true);
+    b.addEventListener("mousedown", (e) => {
+      btnPointerDownAt = Date.now();
+      e.stopPropagation();
+    }, true);
+    b.addEventListener("click", onButtonClick, true);
+  }
 
   function findNativeLyricsHeading(sec) {
     if (!sec) return null;
@@ -1880,6 +2002,14 @@
     const b = btnArg || document.getElementById("fal-btn") || toggleBtnEl;
     if (!b) return;
     toggleBtnEl = b;
+    bindButtonEvents(b);
+
+    // حین کلیک (بین pointerdown تا click)، عنصر را در DOM جابجا نکن تا رویداد click لغو نشود
+    if (btnPointerDownAt && (Date.now() - btnPointerDownAt) < 700) {
+      return;
+    }
+
+    updateFloatBottomOffset();
 
     const full = document.getElementById("lyrify-full-view");
     if (full && full.isConnected) {
@@ -1947,6 +2077,7 @@
   function ensureButton() {
     const existing = document.getElementById("fal-btn") || toggleBtnEl;
     if (existing) {
+      bindButtonEvents(existing);
       placeToggleButton(existing);
       return;
     }
@@ -1955,7 +2086,7 @@
     b.type = "button";
     b.dir = "rtl";
     b.title = "Lyrify";
-    b.addEventListener("click", onButtonClick);
+    bindButtonEvents(b);
     toggleBtnEl = b;
     document.documentElement.appendChild(b);
     setStatus(state.status);
@@ -1982,27 +2113,57 @@
     scheduleGather(100);
   }
 
-  async function onButtonClick() {
-    if (state.busy) return;
-    if (state.status === "error" || state.status === "notfound") {
-      // کلیک روی حالت خطا یا پیدانشدن = تلاش دوباره
+  function abortCurrentWork() {
+    state.songGen++;
+    state.busy = false;
+    if (state.inflightSong) {
+      try { sendMessage({ type: "abort", song: state.inflightSong }).catch(() => {}); } catch (e) {}
+      state.inflightSong = null;
+    }
+  }
+
+  async function onButtonClick(e) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    btnPointerDownAt = 0;
+
+    // اگر در حالت خطا، پیدا نشدن یا در حال انتظار طولانی/گیرکردن بود → لغو و تلاش دوبارهٔ فوری
+    const wasError = state.status === "error";
+    const wasBusy = state.busy || state.status === "busy";
+    if (wasError || state.status === "notfound" || wasBusy || state.status === "searching") {
+      abortCurrentWork();
+      state.errorText = "";
       state.errorUntil = 0;
       state.lastReqKey = "";
       state.fallbackCheckedSig = "";
       state.noLyricsTicks = 0;
+      state.forceRetranslate = wasError || wasBusy;
+      if (!state.settings.enabled) {
+        state.settings.enabled = true;
+        try { await sendMessage({ type: "saveSettings", patch: { enabled: true } }); } catch (err) {}
+      }
       setStatus("idle");
-      scheduleGather(100);
+      scheduleGather(50);
       return;
     }
-    const next = !state.settings.enabled;
+
+    const next = state.status === "off" ? true : !state.settings.enabled;
     state.settings.enabled = next;
-    try { await sendMessage({ type: "saveSettings", patch: { enabled: next } }); } catch (e) {}
     if (next) {
       enableTranslationNow();
     } else {
+      abortCurrentWork();
       clearInjected();
       setStatus("off");
     }
+    try {
+      const r = await sendMessage({ type: "saveSettings", patch: { enabled: next } });
+      if (r && r.ok && r.settings) {
+        state.settings = r.settings;
+      }
+    } catch (err) {}
   }
 
   function setStatus(kind, arg) {
@@ -2014,10 +2175,10 @@
     const hasLines = !!gatherSourceEls().length;
     b.classList.toggle("fal-idlepage", !hasLines && kind !== "searching" && kind !== "error");
     if (kind === "busy") {
-      b.title = "در حال ترجمه…" + (typeof arg === "number" ? " (" + arg + " خط)" : "");
+      b.title = "در حال ترجمه…" + (typeof arg === "number" ? " (" + arg + " خط)" : "") + " — کلیک: لغو و تلاش مجدد";
       b.textContent = "در حال ترجمه…";
     } else if (kind === "searching") {
-      b.title = "در حال جستجوی لایریک در منابع آنلاین…";
+      b.title = "در حال جستجوی لایریک در منابع آنلاین… — کلیک: تلاش مجدد";
       b.textContent = "جستجوی لایریک…";
     } else if (kind === "notfound") {
       b.title = "لایریک این آهنگ در اسپاتیفای و منابع دیگر پیدا نشد — برای تلاش دوباره کلیک کن";

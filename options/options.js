@@ -149,7 +149,7 @@ function readForm() {
     translationFont: $("translationFont").value,
     translationFontCustom: $("translationFontCustom").value.trim(),
     translationSizePercent: clampNum($("translationSizePercent").value, 30, 150, 75),
-    translationColorMode: $("translationColorMode").value === "auto" ? "auto" : "custom",
+    translationColorMode: (["custom", "auto", "contrast"].includes($("translationColorMode").value)) ? $("translationColorMode").value : "custom",
     translationColor: ($("translationColor").value || "#ffffaa").toLowerCase(),
     translationOpacity: clampNum($("translationOpacity").value, 40, 100, 85),
     cacheEnabled: $("cacheEnabled").checked,
@@ -167,8 +167,13 @@ function readForm() {
 
 function autoDescribeModel(id) {
   const low = (id || "").toLowerCase();
-  if (low === "gemini-flash-lite-latest") return "پیشنهادی ★ — بهترین تعادل سرعت بالا و دقت ترجمه برای پخش زنده";
-  if (low === "gemini-3-flash-preview") return "کیفیت ادبی و درک استعارهٔ بسیار خوب؛ کمی کندتر از Flash-Lite";
+  if (low === "gemini-flash-lite-latest") return "پیشنهادی ★ — سریع‌ترین و پایدارترین گزینه برای ترجمهٔ زنده";
+  if (low === "gemini-flash-latest") return "آخرین نسخهٔ استاندارد Flash Google با تعادل خوب سرعت و کیفیت";
+  if (low === "gemini-3-flash-preview") return "کیفیت ادبی خوب — نسخهٔ Preview است؛ سهمیه محدود دارد و زود تمام می‌شود";
+  if (low.includes("3.5") && low.includes("flash-lite")) return "سبک و سریع نسل ۳.۵ — سهمیهٔ رایگان محدود است و زود تمام می‌شود";
+  if (low.includes("3.5") && low.includes("flash")) return "کیفیت خوب نسل ۳.۵ — سهمیهٔ رایگان محدود است و زود تمام می‌شود";
+  if (low.includes("preview")) return "نسخهٔ آزمایشی (Preview) — سهمیه محدود دارد و زود تمام می‌شود";
+  if (low.includes("3.5")) return "نسل ۳.۵ — سهمیهٔ رایگان محدود است و زود تمام می‌شود";
   if (low.includes("flash-lite")) return "سریع و کم‌تأخیر — تعادل عالی سرعت و دقت برای ترجمهٔ روان";
   if (low.includes("flash")) return "مدل عمومی Flash — سریع و متعادل در کیفیت ترجمه";
   if (low.includes("20b") || low.includes("mini") || low.includes("nano") || low.includes("8b")) {
@@ -451,7 +456,7 @@ function syncAppearanceUI() {
   const pct = clampNum($("translationSizePercent").value, 30, 150, 75);
   $("sizePercentVal").textContent = pct + "%";
 
-  const colorMode = $("translationColorMode").value;
+  const colorMode = (["custom", "auto", "contrast"].includes($("translationColorMode").value)) ? $("translationColorMode").value : "custom";
   $("customColorField").classList.toggle("hidden", colorMode !== "custom");
   const colorHex = ($("translationColor").value || "#ffffaa").toUpperCase();
   $("translationColorHex").textContent = colorHex;
@@ -465,7 +470,16 @@ function syncAppearanceUI() {
     fontStack = customName ? `"${customName}", ${FONT_STACKS.spotify}` : FONT_STACKS.spotify;
   }
 
-  const color = colorMode === "custom" ? ($("translationColor").value || "#ffffaa") : "#ffffff";
+  let color = ($("translationColor").value || "#ffffaa");
+  let colorLabel = colorHex;
+  if (colorMode === "auto") {
+    color = "#ffffff";
+    colorLabel = "auto (#FFFFFF)";
+  } else if (colorMode === "contrast") {
+    const cu = (typeof globalThis !== "undefined" && globalThis.LyrifyColors) ? globalThis.LyrifyColors : null;
+    color = cu ? cu.computeComplementaryColor([255, 255, 255], [33, 47, 60]) : "#ffd166";
+    colorLabel = "contrast (" + color.toUpperCase() + ")";
+  }
   [$("previewTrCard"), $("previewTrFull")].forEach((el) => {
     if (!el) return;
     el.style.setProperty("font-family", fontStack, "important");
@@ -476,7 +490,7 @@ function syncAppearanceUI() {
 
   const cardPx = Math.round(24 * pct) / 100;
   const fullPx = Math.round(36 * pct) / 100;
-  $("previewMeta").textContent = `Card: 24px → ${cardPx}px (${pct}%)  |  Fullscreen: 36px → ${fullPx}px (${pct}%)  |  Color: ${colorMode === "custom" ? colorHex : "auto"}`;
+  $("previewMeta").textContent = `Card: 24px → ${cardPx}px (${pct}%)  |  Fullscreen: 36px → ${fullPx}px (${pct}%)  |  Color: ${colorLabel}`;
 }
 
 async function autoLoadModelsOnce(providerId, apiKey, baseUrl) {
@@ -568,7 +582,7 @@ function applySettingsToForm() {
   const pct = clampNum(settings.translationSizePercent, 30, 150, 75);
   $("translationSizePercent").value = String(pct);
   $("translationSizePercentRange").value = String(pct);
-  $("translationColorMode").value = settings.translationColorMode === "auto" ? "auto" : "custom";
+  $("translationColorMode").value = (["custom", "auto", "contrast"].includes(settings.translationColorMode)) ? settings.translationColorMode : "custom";
   $("translationColor").value = (settings.translationColor || "#ffffaa").toLowerCase();
   $("translationOpacity").value = String(clampNum(settings.translationOpacity, 40, 100, 85));
 

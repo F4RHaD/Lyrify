@@ -11,7 +11,7 @@ const api = (typeof browser !== "undefined") ? browser : chrome;
 
 const SECRETS_KEY = "apiSecretsV1";
 const CACHE_KEY = "faCacheV1";
-const MODEL_CACHE_KEY = "modelListCacheV2";
+const MODEL_CACHE_KEY = "modelListCacheV3";
 const MODEL_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // ۱۲ ساعت
 
 const DEFAULTS = {
@@ -24,7 +24,7 @@ const DEFAULTS = {
   translationFont: "spotify",       // spotify | vazirmatn | noto | system | custom
   translationFontCustom: "",        // نام فونت دلخواه
   translationSizePercent: 75,       // درصد نسبت به اندازهٔ خط اصلی (۳۰٪ تا ۱۵۰٪، پیش‌فرض ۷۵٪)
-  translationColorMode: "custom",   // auto | custom
+  translationColorMode: "custom",   // auto | contrast | custom
   translationColor: "#ffffaa",      // رنگ پیش‌فرض ترجمه (#FFFFAA)
   translationOpacity: 85,           // شفافیت (٪)
   cacheEnabled: true,
@@ -57,21 +57,17 @@ const PROVIDERS = {
     requiresKey: true,
     models: [
       "gemini-flash-lite-latest",
-      "gemini-3-flash-preview",
-      "gemini-3.8-flash",
-      "gemini-3.6-flash",
-      "gemini-3.5-flash",
+      "gemini-flash-latest",
       "gemini-3.5-flash-lite",
-      "gemini-flash-latest"
+      "gemini-3.5-flash",
+      "gemini-3-flash-preview"
     ],
     modelMeta: {
-      "gemini-flash-lite-latest": { desc: "پیشنهادی ★ — بهترین تعادل سرعت بالا و دقت ترجمه برای پخش زنده", recommended: true },
-      "gemini-3-flash-preview": { desc: "کیفیت ادبی و درک استعارهٔ بسیار خوب؛ کمی کندتر از Flash-Lite" },
-      "gemini-3.8-flash": { desc: "نسل جدید Flash با سرعت و دقت بالا" },
-      "gemini-3.6-flash": { desc: "مدل عمومی Flash نسل ۳.۶" },
-      "gemini-3.5-flash": { desc: "مدل عمومی Flash نسل ۳.۵، متعادل در سرعت و کیفیت" },
-      "gemini-3.5-flash-lite": { desc: "مدل سبک و سریع نسل ۳.۵ با مصرف سهمیهٔ پایین" },
-      "gemini-flash-latest": { desc: "آخرین نسخهٔ Flash استاندارد Google" }
+      "gemini-flash-lite-latest": { desc: "پیشنهادی ★ — سریع‌ترین و پایدارترین گزینه برای ترجمهٔ زنده", recommended: true },
+      "gemini-flash-latest": { desc: "آخرین نسخهٔ استاندارد Flash Google با تعادل خوب سرعت و کیفیت" },
+      "gemini-3.5-flash-lite": { desc: "سبک و سریع نسل ۳.۵ — سهمیهٔ رایگان محدود است و زود تمام می‌شود" },
+      "gemini-3.5-flash": { desc: "کیفیت خوب نسل ۳.۵ — سهمیهٔ رایگان محدود است و زود تمام می‌شود" },
+      "gemini-3-flash-preview": { desc: "کیفیت ادبی خوب — نسخهٔ Preview است؛ سهمیه محدود دارد و زود تمام می‌شود" }
     }
   },
   groq: {
@@ -116,22 +112,30 @@ const STYLE_RULES = {
 
 const ERR_FA = {
   "no-key": "کلید API تنظیم نشده — از تنظیمات افزونه واردش کن",
-  "http-400": "درخواست توسط سرور پذیرفته نشد (خطای ۴۰۰) — شناسهٔ مدل یا آدرس سرور را بررسی کن",
-  "http-401": "کلید API نامعتبر یا منقضی است (خطای ۴۰۱)",
-  "http-403": "دسترسی به این مدل با این کلید مجاز نیست (خطای ۴۰۳)",
-  "http-404": "شناسهٔ مدل یا مسیر API پیدا نشد (خطای ۴۰۴) — مدل دیگری انتخاب کن",
-  "http-429": "محدودیت نرخ یا سهمیهٔ روزانه (خطای ۴۲۹) — کمی صبر کن یا مدل سبک‌تری انتخاب کن",
-  "http-402": "اعتبار این پرووایدر کافی نیست (خطای ۴۰۲)",
-  "http-503": "سرویس پرووایدر موقتاً شلوغ یا در دسترس نیست (خطای ۵۰۳) — کمی بعد دوباره تلاش کن",
-  "timeout": "پاسخ مدل در زمان تعیین‌شده (۳۰ ثانیه) دریافت نشد — دوباره تلاش کن یا مدل سریع‌تری مثل flash-lite انتخاب کن",
-  "network": "اتصال به سرور پرووایدر برقرار نشد — اینترنت، فیلتر/تحریم یا روشن‌بودن سرور محلی را چک کن",
+  "http-400": "درخواست پذیرفته نشد (۴۰۰) — مدل یا آدرس سرور را بررسی کن",
+  "http-401": "کلید API نامعتبر یا منقضی است (۴۰۱)",
+  "http-403": "دسترسی به این مدل با این کلید مجاز نیست (۴۰۳)",
+  "http-404": "مدل یا مسیر API پیدا نشد (۴۰۴) — مدل دیگری انتخاب کن",
+  "http-429": "سهمیه یا محدودیت درخواست پر شده (۴۲۹) — کمی صبر کن یا مدل سبک‌تری بزن",
+  "http-402": "اعتبار این پرووایدر کافی نیست (۴۰۲)",
+  "http-500": "خطای داخلی سرور (۵۰۰) — چند لحظه بعد دوباره تلاش کن",
+  "http-502": "سرور در دسترس نیست (۵۰۲) — چند لحظه بعد دوباره تلاش کن",
+  "http-503": "سرور شلوغ است (۵۰۳) — چند لحظه بعد دوباره تلاش کن",
+  "http-504": "پاسخ سرور طولانی شد (۵۰۴) — دوباره تلاش کن",
+  "timeout": "پاسخ مدل در ۳۰ ثانیه دریافت نشد — دوباره تلاش کن یا flash-lite بزن",
+  "network": "اتصال به سرور برقرار نشد — اینترنت، فیلتر/تحریم یا سرور محلی را چک کن",
   "baseUrl-invalid": "آدرس سرور محلی نامعتبر است — فقط http://127.0.0.1 یا http://localhost مجاز است",
   "cover-url-blocked": "آدرس تصویر کاور مجاز نیست",
   "forbidden": "درخواست از منبع غیرمجاز رد شد",
   "storage-error": "خطا در ذخیره‌سازی اطلاعات در مرورگر",
-  "canceled": "ترجمهٔ این آهنگ لغو شد (آهنگ عوض شد)",
+  "canceled": "ترجمهٔ این آهنگ لغو شد",
   "bad-response": "پاسخ مدل نامعتبر یا ناقص بود — مدل دیگری امتحان کن"
 };
+
+const CLEAN_ERROR_KEYS = new Set([
+  "http-400", "http-401", "http-402", "http-403", "http-404", "http-429",
+  "http-500", "http-502", "http-503", "http-504", "timeout", "network", "canceled"
+]);
 
 function redactSecrets(input, extraSecrets) {
   let txt = String(input || "");
@@ -157,11 +161,14 @@ function faError(e, extraSecrets) {
   }
   const key = m.split(":")[0].trim();
   if (ERR_FA[key]) {
+    if (CLEAN_ERROR_KEYS.has(key)) {
+      return ERR_FA[key];
+    }
     const rest = m.slice(key.length + 1, key.length + 120).trim();
     return ERR_FA[key] + (rest ? " (" + rest + ")" : "");
   }
   if (/^http-5\d\d$/.test(key)) {
-    return "خطای موقت سرور پرووایدر (" + key.replace("http-", "") + ") — کمی بعد دوباره تلاش کن";
+    return "سرور موقتاً در دسترس نیست (" + key.replace("http-", "") + ") — کمی بعد دوباره تلاش کن";
   }
   return m;
 }
@@ -341,7 +348,8 @@ function sanitizePublicSettings(raw) {
   s.translationFontCustom = typeof s.translationFontCustom === "string" ? s.translationFontCustom.trim().slice(0, 120) : "";
   const pctRaw = Number(s.translationSizePercent);
   s.translationSizePercent = isNaN(pctRaw) ? DEFAULTS.translationSizePercent : Math.max(30, Math.min(150, Math.round(pctRaw)));
-  s.translationColorMode = s.translationColorMode === "auto" ? "auto" : "custom";
+  const allowedColorModes = new Set(["custom", "auto", "contrast"]);
+  s.translationColorMode = allowedColorModes.has(s.translationColorMode) ? s.translationColorMode : "custom";
   s.translationColor = (typeof s.translationColor === "string" && /^#[0-9a-f]{6}$/i.test(s.translationColor.trim()))
     ? s.translationColor.trim().toLowerCase()
     : DEFAULTS.translationColor;
@@ -1247,9 +1255,10 @@ async function fetchLyricsFromProviders(song, settings) {
 
 /* ---------------- ابزارهای تنظیمات ---------------- */
 
-const EXCLUDED_MODEL_RE = /(tts|whisper|orpheus|audio|voice|speech|transcrib|imagen|image|-img\b|veo|video|sora|embed|rerank|bge|guard|safeguard|moderation|safety|shield|robotics|computer-use|antigravity|deep-research|research|codex|coding|\bcode-|codegemma|starcoder|aqa|text-bison|chat-bison|learnlm|nano-banana|lyria|music|native-audio|dialog|realtime|live-|tuning|deprecated|customtools|compound)/i;
+const EXCLUDED_MODEL_RE = /(tts|whisper|orpheus|audio|voice|speech|transcrib|imagen|image|-img\b|veo|video|sora|omni|embed|rerank|bge|guard|safeguard|moderation|safety|shield|robotics|computer-use|antigravity|deep-research|research|decision|codex|coding|\bcode-|codegemma|starcoder|aqa|text-bison|chat-bison|learnlm|nano-banana|lyria|music|native-audio|dialog|realtime|(?:^|-)live(?:-|$)|tuning|deprecated|customtools|compound)/i;
+const EXCLUDED_GEMINI_DESC_RE = /(text-to-speech|speech generation|image generation|video generation|audio generation|embedding|robotics|computer use|deep research|decision model|live audio|bidi)/i;
 
-function isAllowedModel(providerId, id) {
+function isAllowedModel(providerId, id, meta) {
   const clean = String(id || "").trim();
   if (!clean) return false;
   if (EXCLUDED_MODEL_RE.test(clean)) return false;
@@ -1259,8 +1268,23 @@ function isAllowedModel(providerId, id) {
     if (!low.startsWith("gemini-")) return false;
     // حذف نسل‌های قدیمی/بازنشسته (1.x و 2.x از جمله 2.5)
     if (/^gemini-(?:1|2)(?:\.|-|$)/.test(low)) return false;
-    // حذف فقط مدل‌های غیرمتنی/تخصصی/تصویر/صدا و اسنپ‌شات‌های تاریخ‌دار تکراری؛ مدل‌های عمومی 3.x و 4.x (مثل 3.5، 3.6، 3.7، 3.8 و flash/lite/preview/latest) نمایش داده می‌شوند
+    // حذف سری Pro (پولی)
+    if (/(?:^|-)pro(?:-|$)/.test(low)) return false;
+    // حذف کدنام‌های غیرمتنی/کدنویسی/ایجنتی (neon, hydrogen, carbon, helium, argon, silicon)
+    if (/(?:^|-)(?:neon|hydrogen|carbon|helium|argon|silicon)(?:-|$)/.test(low)) return false;
+    // حذف مدل‌های 3.6 / 3.7 / 3.8 که در تست واقعی در سقف ۳۰ ثانیه پاسخ ندادند
+    if (/^gemini-3\.[678](?:-|$)/.test(low)) return false;
+    // حذف مدل‌های تخصصی/تاریخ‌دار تکراری
     if (/(?:-\d{3}$|-\d{2}-\d{2}$|vision)/.test(low)) return false;
+    // اگر متادیتای رسمی API گوگل موجود بود، از آن هم برای فیلتر دقیق استفاده کن
+    if (meta && typeof meta === "object") {
+      if (Array.isArray(meta.supportedGenerationMethods) && !meta.supportedGenerationMethods.includes("generateContent")) {
+        return false;
+      }
+      if (typeof meta.description === "string" && EXCLUDED_GEMINI_DESC_RE.test(meta.description)) {
+        return false;
+      }
+    }
     return true;
   }
 
@@ -1280,16 +1304,12 @@ function modelRank(providerId, id) {
   const low = id.toLowerCase();
   if (providerId === "gemini") {
     if (low === "gemini-flash-lite-latest") return 0;
-    if (low === "gemini-3-flash-preview") return 1;
-    if (low === "gemini-3.8-flash") return 2;
-    if (low === "gemini-3.7-flash") return 3;
-    if (low === "gemini-3.6-flash") return 4;
-    if (low === "gemini-3.5-flash") return 5;
-    if (low === "gemini-3.5-flash-lite") return 6;
-    if (low === "gemini-flash-latest") return 7;
+    if (low === "gemini-flash-latest") return 1;
+    if (low === "gemini-3.5-flash-lite") return 2;
+    if (low === "gemini-3.5-flash") return 3;
+    if (low === "gemini-3-flash-preview") return 4;
     if (low.includes("flash-lite")) return 10;
     if (low.includes("flash")) return 20;
-    if (low.includes("helium")) return 25;
     return 30;
   }
   if (providerId === "groq") {
@@ -1301,13 +1321,15 @@ function modelRank(providerId, id) {
   return 50;
 }
 
-function filterUsableModels(providerId, ids) {
+function filterUsableModels(providerId, entries) {
   const seen = new Set();
   const out = [];
-  (ids || []).forEach((raw) => {
-    const clean = (providerId === "gemini" ? String(raw || "").replace(/^models\//i, "") : String(raw || "")).trim();
+  (entries || []).forEach((item) => {
+    const isObj = item && typeof item === "object";
+    const rawId = isObj ? (item.id || item.name || "") : item;
+    const clean = (providerId === "gemini" ? String(rawId || "").replace(/^models\//i, "") : String(rawId || "")).trim();
     if (!clean || seen.has(clean)) return;
-    if (providerId !== "custom" && !isAllowedModel(providerId, clean)) return;
+    if (providerId !== "custom" && !isAllowedModel(providerId, clean, isObj ? item : null)) return;
     seen.add(clean);
     out.push(clean);
   });
@@ -1342,12 +1364,34 @@ async function fetchModels(opts) {
     return { models: filterUsableModels(providerId, cached.models), fromCache: true, live: true, fetchedAt: cached.t };
   }
 
-  const headers = apiKey ? { "Authorization": "Bearer " + apiKey } : {};
-  const res = await fetchWithTimeout(base + "/models", 12000, { headers });
-  if (!res.ok) throw new Error("http-" + res.status);
-  const data = await res.json();
-  const rawIds = (data.data || data.models || []).map((m) => (m && (m.id || m.name)) || String(m));
-  const filtered = filterUsableModels(providerId, rawIds);
+  let rawEntries = null;
+  if (providerId === "gemini") {
+    // ابتدا از endpoint بومی Gemini برای دریافت supportedGenerationMethods و description استفاده می‌کنیم (کلید فقط در هدر)
+    try {
+      const nativeRes = await fetchWithTimeout("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", 12000, {
+        headers: { "x-goog-api-key": apiKey }
+      });
+      if (nativeRes.ok) {
+        const nativeData = await nativeRes.json();
+        rawEntries = nativeData.models || nativeData.data || [];
+      } else if (nativeRes.status === 401 || nativeRes.status === 403) {
+        throw new Error("http-" + nativeRes.status);
+      }
+    } catch (e) {
+      if (e && /^http-(401|403)$/.test(String(e.message || ""))) throw e;
+      rawEntries = null;
+    }
+  }
+
+  if (!rawEntries) {
+    const headers = apiKey ? { "Authorization": "Bearer " + apiKey } : {};
+    const res = await fetchWithTimeout(base + "/models", 12000, { headers });
+    if (!res.ok) throw new Error("http-" + res.status);
+    const data = await res.json();
+    rawEntries = (data.data || data.models || []);
+  }
+
+  const filtered = filterUsableModels(providerId, rawEntries);
   const finalList = filtered.length ? filtered : filterUsableModels(providerId, prov.models);
 
   cacheObj[cacheId] = { keyHash, models: finalList, t: Date.now() };
