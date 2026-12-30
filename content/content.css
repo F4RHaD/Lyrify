@@ -97,7 +97,7 @@ html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal
 #fal-btn {
   position: relative;
   z-index: 2147483600;
-  pointer-events: auto !important;
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -175,6 +175,7 @@ html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal
   bottom: auto !important;
   left: auto !important;
   right: auto !important;
+  pointer-events: inherit !important;
   width: 32px !important;
   height: 32px !important;
   min-width: 32px !important;
@@ -212,6 +213,7 @@ html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal
   right: 24px !important;
   left: auto !important;
   bottom: auto !important;
+  pointer-events: auto !important;
   width: 34px !important;
   height: 34px !important;
   min-width: 34px !important;
@@ -229,6 +231,7 @@ html[data-lyrify-color-mode="contrast"] #lyrify-full-view .lyrify-full-line .fal
   left: 18px !important;
   right: auto !important;
   top: auto !important;
+  pointer-events: auto !important;
   width: 34px !important;
   height: 34px !important;
   min-width: 34px !important;

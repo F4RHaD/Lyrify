@@ -35,7 +35,7 @@
 ### روش دائمی — نیاز به Firefox Developer Edition یا ESR
 
 1. `about:config` را باز کن، `xpinstall.signatures.required` را پیدا و روی `false` بگذار
-2. `about:addons` → آیکون چرخ‌دنده → **Install Add-on From File...** → فایل `lyrify-1.1.34.zip` را انتخاب کن ([دانلود مستقیم از ریلیزهای گیت‌هاب](https://github.com/F4RHaD/Lyrify/releases/download/v1.1.34/lyrify-1.1.34.zip) یا [صفحهٔ همهٔ ریلیزها](https://github.com/F4RHaD/Lyrify/releases))
+2. `about:addons` → آیکون چرخ‌دنده → **Install Add-on From File...** → فایل `lyrify-1.1.35.zip` را انتخاب کن ([دانلود مستقیم از ریلیزهای گیت‌هاب](https://github.com/F4RHaD/Lyrify/releases/download/v1.1.35/lyrify-1.1.35.zip) یا [صفحهٔ همهٔ ریلیزها](https://github.com/F4RHaD/Lyrify/releases))
 
 نکتهٔ صادقانه: این افزونه امضای موزیلا ندارد (ساختهٔ شخصی است)، و فایرفاکسِ Release معمولی اجازهٔ نصب دائمی افزودنی امضانشده نمی‌دهد؛ برای همین روی Developer Edition/ESR دائمی می‌شود و روی Release فقط موقت. خودِ کد اپن‌سورس و کاملاً قابل بازبینی است.
 
@@ -135,6 +135,11 @@ lyrify/
 ---
 
 ## تاریخچهٔ تغییرات
+
+**۱.۱.۳۵**
+
+- **قرارگیری دقیق دکمهٔ ترجمه کنار میکروفون (`Lyrics`) در همان محفظهٔ کنترل‌ها**: در حالت بزرگ و تمام‌صفحه، دکمه دقیقاً داخل همان گروه دکمه‌های `Show artwork`، `Show canvas`، `Karaoke` و `Lyrics` و در انتهای آن (بلافاصله بعد از آیکن میکروفون/لایریک) قرار می‌گیرد — حتی اگر مسیر صفحه `/lyrics` نباشد
+- **محو شدن هم‌زمان با ثابت‌ماندن ماوس**: حذف شرط حذف‌کنندهٔ `opacity: 0` هنگام جستجوی نوار ابزار و وراثت `pointer-events` در حالت `fal-mode-full-bar` تا با ثابت‌ماندن ماوس، آیکن ترجمه و چیپ خطا دقیقاً هم‌زمان با دکمه‌های اسپاتیفای محو و غیرفعال شوند
 
 **۱.۱.۳۴**
 
