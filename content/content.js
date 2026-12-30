@@ -1690,7 +1690,7 @@
     stopSidebarObserver();
     removeFallbackUI();
     if (state.inflightSong) {
-      try { sendMessage({ type: "abort", song: state.inflightSong }).catch(() => {}); } catch (e) {}
+      try { sendMessage({ type: "abort", song: state.inflightSong, reason: "song-changed" }).catch(() => {}); } catch (e) {}
       state.inflightSong = null;
     }
     state.map = new Map();
@@ -1846,7 +1846,7 @@
         return;
       }
       if (!r || !r.ok) {
-        if (r && r.code === "canceled") {
+        if (r && (r.code === "canceled" || r.code === "canceled-by-user" || r.code === "song-changed")) {
           setStatus("idle");
           scheduleGather(800);
           return;
@@ -2113,11 +2113,11 @@
     scheduleGather(100);
   }
 
-  function abortCurrentWork() {
+  function abortCurrentWork(reason) {
     state.songGen++;
     state.busy = false;
     if (state.inflightSong) {
-      try { sendMessage({ type: "abort", song: state.inflightSong }).catch(() => {}); } catch (e) {}
+      try { sendMessage({ type: "abort", song: state.inflightSong, reason: reason || "canceled-by-user" }).catch(() => {}); } catch (e) {}
       state.inflightSong = null;
     }
   }
@@ -2207,7 +2207,7 @@
     state.songGen++;
     state.busy = false;
     if (state.inflightSong) {
-      try { sendMessage({ type: "abort", song: state.inflightSong }).catch(() => {}); } catch (e) {}
+      try { sendMessage({ type: "abort", song: state.inflightSong, reason: "canceled-by-user" }).catch(() => {}); } catch (e) {}
       state.inflightSong = null;
     }
     state.map = new Map();

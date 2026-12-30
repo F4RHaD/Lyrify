@@ -13,6 +13,11 @@ const SECRETS_KEY = "apiSecretsV1";
 const CACHE_KEY = "faCacheV1";
 const MODEL_CACHE_KEY = "modelListCacheV3";
 const MODEL_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // ۱۲ ساعت
+const PROMPT_VERSION = "v1"; // با هر تغییر معنایی در پرامپت ترجمه این مقدار را بالا ببر
+const MAX_REQUESTS_PER_CHUNK = 3; // سقف مشترک کل درخواست‌های واقعی (شامل درخواست اولیه)
+const MAX_REQUEST_TIMEOUT_RETRIES = 1; // خطای request-timeout حداکثر یک‌بار Retry می‌شود
+const NON_RETRYABLE_HTTP = new Set([400, 401, 402, 403, 404, 422]);
+const RETRYABLE_5XX_HTTP = new Set([500, 502, 503, 504]);
 
 const DEFAULTS = {
   enabled: true,
@@ -116,25 +121,32 @@ const ERR_FA = {
   "http-401": "کلید API نامعتبر یا منقضی است (۴۰۱)",
   "http-403": "دسترسی به این مدل با این کلید مجاز نیست (۴۰۳)",
   "http-404": "مدل یا مسیر API پیدا نشد (۴۰۴) — مدل دیگری انتخاب کن",
+  "http-422": "درخواست قابل پردازش نیست (۴۲۲) — مدل یا متن را بررسی کن",
   "http-429": "سهمیه یا محدودیت درخواست پر شده (۴۲۹) — کمی صبر کن یا مدل سبک‌تری بزن",
   "http-402": "اعتبار این پرووایدر کافی نیست (۴۰۲)",
   "http-500": "خطای داخلی سرور (۵۰۰) — چند لحظه بعد دوباره تلاش کن",
   "http-502": "سرور در دسترس نیست (۵۰۲) — چند لحظه بعد دوباره تلاش کن",
   "http-503": "سرور شلوغ است (۵۰۳) — چند لحظه بعد دوباره تلاش کن",
   "http-504": "پاسخ سرور طولانی شد (۵۰۴) — دوباره تلاش کن",
-  "timeout": "پاسخ مدل در ۳۰ ثانیه دریافت نشد — دوباره تلاش کن یا flash-lite بزن",
+  "request-timeout": "پاسخ مدل در ۳۰ ثانیه دریافت نشد — دوباره تلاش کن یا flash-lite بزن",
+  "deadline-exceeded": "مهلت کلی ترجمهٔ این آهنگ (۱۲۰ ثانیه) تمام شد — برای تلاش دوباره کلیک کن",
+  "timeout": "پاسخ مدل در زمان تعیین‌شده دریافت نشد — دوباره تلاش کن یا flash-lite بزن",
   "network": "اتصال به سرور برقرار نشد — اینترنت، فیلتر/تحریم یا سرور محلی را چک کن",
   "baseUrl-invalid": "آدرس سرور محلی نامعتبر است — فقط http://127.0.0.1 یا http://localhost مجاز است",
   "cover-url-blocked": "آدرس تصویر کاور مجاز نیست",
   "forbidden": "درخواست از منبع غیرمجاز رد شد",
   "storage-error": "خطا در ذخیره‌سازی اطلاعات در مرورگر",
+  "canceled-by-user": "ترجمه توسط کاربر لغو شد",
+  "song-changed": "ترجمهٔ آهنگ قبلی به‌خاطر تغییر آهنگ متوقف شد",
   "canceled": "ترجمهٔ این آهنگ لغو شد",
   "bad-response": "پاسخ مدل نامعتبر یا ناقص بود — مدل دیگری امتحان کن"
 };
 
 const CLEAN_ERROR_KEYS = new Set([
-  "http-400", "http-401", "http-402", "http-403", "http-404", "http-429",
-  "http-500", "http-502", "http-503", "http-504", "timeout", "network", "canceled"
+  "http-400", "http-401", "http-402", "http-403", "http-404", "http-422", "http-429",
+  "http-500", "http-502", "http-503", "http-504",
+  "request-timeout", "deadline-exceeded", "timeout",
+  "network", "canceled-by-user", "song-changed", "canceled"
 ]);
 
 function redactSecrets(input, extraSecrets) {
@@ -173,18 +185,44 @@ function faError(e, extraSecrets) {
   return m;
 }
 
+const VALID_ABORT_REASONS = new Set(["canceled-by-user", "song-changed", "deadline-exceeded"]);
+
+function normalizeAbortReason(reason, fallback) {
+  if (typeof reason === "string" && VALID_ABORT_REASONS.has(reason)) return reason;
+  if (typeof fallback === "string" && VALID_ABORT_REASONS.has(fallback)) return fallback;
+  return "canceled";
+}
+
+function getSignalAbortReason(signal, getReasonFn, deadlineAt) {
+  if (typeof getReasonFn === "function") {
+    const r = getReasonFn();
+    if (r) return normalizeAbortReason(r);
+  }
+  if (signal && typeof signal.reason === "string" && VALID_ABORT_REASONS.has(signal.reason)) {
+    return signal.reason;
+  }
+  if (typeof deadlineAt === "number" && deadlineAt > 0 && Date.now() >= deadlineAt) {
+    return "deadline-exceeded";
+  }
+  return "canceled";
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function sleepAbortable(ms, signal) {
+function sleepAbortable(ms, signal, getReasonFn, deadlineAt) {
   if (!signal) return sleep(ms);
-  if (signal.aborted) return Promise.reject(new Error("canceled"));
+  if (signal.aborted) return Promise.reject(new Error(getSignalAbortReason(signal, getReasonFn, deadlineAt)));
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => {
       signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
+      if (typeof deadlineAt === "number" && deadlineAt > 0 && Date.now() >= deadlineAt) {
+        reject(new Error("deadline-exceeded"));
+      } else {
+        resolve();
+      }
+    }, Math.max(0, ms));
     function onAbort() {
       clearTimeout(t);
-      reject(new Error("canceled"));
+      reject(new Error(getSignalAbortReason(signal, getReasonFn, deadlineAt)));
     }
     signal.addEventListener("abort", onAbort, { once: true });
   });
@@ -718,7 +756,88 @@ function parseRetryAfterMs(headerVal) {
   return 0;
 }
 
-async function callProvider(settings, messages, opts) {
+function parseDurationToMs(raw) {
+  if (raw === null || raw === undefined) return 0;
+  if (typeof raw === "number") {
+    return (!isNaN(raw) && raw > 0) ? Math.round(raw * 1000) : 0;
+  }
+  if (typeof raw === "object") {
+    const sec = Number(raw.seconds || 0);
+    const nanos = Number(raw.nanos || 0);
+    const total = (isNaN(sec) ? 0 : sec * 1000) + (isNaN(nanos) ? 0 : nanos / 1e6);
+    return total > 0 ? Math.round(total) : 0;
+  }
+  const s = String(raw).trim();
+  if (!s) return 0;
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    return Math.round(parseFloat(s) * 1000);
+  }
+  let total = 0;
+  let matched = false;
+  const re = /(\d+(?:\.\d+)?)\s*(ms|s|m|h)/gi;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    matched = true;
+    const val = parseFloat(m[1]);
+    const unit = m[2].toLowerCase();
+    if (unit === "ms") total += val;
+    else if (unit === "s") total += val * 1000;
+    else if (unit === "m") total += val * 60000;
+    else if (unit === "h") total += val * 3600000;
+  }
+  return matched && total > 0 ? Math.round(total) : 0;
+}
+
+function extractGeminiRetryDelayMs(errBodyText) {
+  if (!errBodyText || typeof errBodyText !== "string") return 0;
+  let parsed;
+  try { parsed = JSON.parse(errBodyText); } catch (e) { return 0; }
+  const rootList = Array.isArray(parsed) ? parsed : [parsed];
+  for (const item of rootList) {
+    if (!item || typeof item !== "object") continue;
+    const errObj = item.error && typeof item.error === "object" ? item.error : item;
+    if (errObj.retryDelay !== undefined) {
+      const ms = parseDurationToMs(errObj.retryDelay);
+      if (ms > 0) return ms;
+    }
+    if (Array.isArray(errObj.details)) {
+      for (const detail of errObj.details) {
+        if (detail && typeof detail === "object" && detail.retryDelay !== undefined) {
+          const ms = parseDurationToMs(detail.retryDelay);
+          if (ms > 0) return ms;
+        }
+      }
+    }
+  }
+  return 0;
+}
+
+function extractRetryDelayMs(resHeaders, errBodyText, providerId) {
+  const headerVal = resHeaders && typeof resHeaders.get === "function" ? resHeaders.get("retry-after") : null;
+  const headerMs = parseRetryAfterMs(headerVal);
+  if (headerMs > 0) return headerMs;
+  if (providerId === "gemini") {
+    return extractGeminiRetryDelayMs(errBodyText);
+  }
+  return 0;
+}
+
+function computeBackoffWithJitter(baseMs, retryIndex, capMs) {
+  const base = Math.max(0, typeof baseMs === "number" ? baseMs : DEFAULTS.backoffMs);
+  const cap = Math.max(base, typeof capMs === "number" ? capMs : DEFAULTS.retryAfterCapMs);
+  const exp = base * Math.pow(2, Math.max(0, retryIndex || 0));
+  const jitter = 0.75 + Math.random() * 0.5; // ۰.۷۵ تا ۱.۲۵ برابر برای جلوگیری از هجوم هم‌زمان
+  return Math.min(cap, Math.round(exp * jitter));
+}
+
+function isRetryableHttpError(status) {
+  return status === 429 || RETRYABLE_5XX_HTTP.has(status) || (status >= 500 && status <= 599);
+}
+
+/* یک تلاش واقعی fetch با بودجهٔ مشترک (بدون حلقهٔ Retry تودرتو).
+ * خطاهای قابل Retry با پرچم retryable برگردانده می‌شوند تا حلقه‌ٔ واحدِ ارکستراسیون
+ * تصمیم بگیرد آیا سقف ۳ درخواست و Deadline اجازهٔ تکرار می‌دهند یا خیر. */
+async function callProviderOnce(settings, messages, opts) {
   const o = opts || {};
   const prov = PROVIDERS[settings.provider] || PROVIDERS.gemini;
   const base = settings.provider === "custom"
@@ -726,6 +845,18 @@ async function callProvider(settings, messages, opts) {
     : (prov.base || "").replace(/\/+$/, "");
   if (!base) throw new Error("baseUrl-invalid");
   if (prov.requiresKey !== false && !settings.apiKey) throw new Error("no-key");
+
+  if (o.signal && o.signal.aborted) {
+    throw new Error(getSignalAbortReason(o.signal, o.getAbortReason, o.deadlineAt));
+  }
+
+  const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : DEFAULTS.fetchTimeoutMs;
+  const deadlineAt = (typeof o.deadlineAt === "number" && o.deadlineAt > 0)
+    ? o.deadlineAt
+    : (Date.now() + ((typeof settings.deadlineMs === "number" && settings.deadlineMs > 0) ? settings.deadlineMs : DEFAULTS.deadlineMs));
+
+  const remaining = deadlineAt - Date.now();
+  if (remaining <= 0) throw new Error("deadline-exceeded");
 
   const url = base + "/chat/completions";
   const model = settings.model || (prov.models[0] || "");
@@ -741,74 +872,135 @@ async function callProvider(settings, messages, opts) {
     headers["Authorization"] = "Bearer " + settings.apiKey;
   }
 
+  const cappedByDeadline = remaining <= fetchTimeout;
+  const attemptTimeout = Math.max(1, Math.min(fetchTimeout, remaining));
+  const ctl = new AbortController();
+  let reqTimedOut = false;
+  const timer = setTimeout(() => { reqTimedOut = true; ctl.abort(); }, attemptTimeout);
+  const onExtAbort = () => ctl.abort();
+  if (o.signal) o.signal.addEventListener("abort", onExtAbort, { once: true });
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: ctl.signal
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const content = extractContent(data);
+      if (!content) {
+        const err = new Error("bad-response: پاسخ خالی");
+        err.retryKind = "invalid-response";
+        err.retryable = true;
+        throw err;
+      }
+      return { ok: true, content, model };
+    }
+
+    const errRaw = await res.text().catch(() => "");
+    const safeDetail = redactSecrets(errRaw.slice(0, 220), [settings.apiKey]);
+    const err = new Error("http-" + res.status + (safeDetail ? ": " + safeDetail : ""));
+    err.httpStatus = res.status;
+
+    if (NON_RETRYABLE_HTTP.has(res.status)) {
+      err.retryable = false;
+      throw err;
+    }
+    if (isRetryableHttpError(res.status)) {
+      err.retryable = true;
+      err.retryKind = res.status === 429 ? "rate-limit" : "transient-http";
+      err.suggestedWaitMs = extractRetryDelayMs(res.headers, errRaw, settings.provider);
+      throw err;
+    }
+    err.retryable = false;
+    throw err;
+  } catch (e) {
+    if (e && e.name === "AbortError") {
+      if (o.signal && o.signal.aborted) {
+        throw new Error(getSignalAbortReason(o.signal, o.getAbortReason, deadlineAt));
+      }
+      if (reqTimedOut) {
+        if (cappedByDeadline || Date.now() >= deadlineAt) {
+          throw new Error("deadline-exceeded");
+        }
+        const err = new Error("request-timeout");
+        err.retryable = true;
+        err.retryKind = "request-timeout";
+        throw err;
+      }
+      throw new Error(getSignalAbortReason(o.signal, o.getAbortReason, deadlineAt));
+    }
+    if (e && typeof e.retryable === "boolean") throw e;
+    const em = String((e && e.message) || e);
+    if (/^(canceled-by-user|song-changed|deadline-exceeded|canceled|baseUrl-invalid|no-key|http-)/.test(em)) {
+      throw e;
+    }
+    const err = new Error(redactSecrets(em, [settings.apiKey]));
+    err.retryable = true;
+    err.retryKind = "network";
+    throw err;
+  } finally {
+    if (o.signal) o.signal.removeEventListener("abort", onExtAbort);
+    clearTimeout(timer);
+  }
+}
+
+/* حلقهٔ واحد Retry با بودجهٔ مشترک (حداکثر ۳ درخواست شامل اولیه، حداکثر ۱ تلاش مجدد پس از timeout،
+ * و پشتیبانی کامل از Retry-After / retryDelay در Gemini، Backoff+Jitter و لغو دقیق). */
+async function callProvider(settings, messages, opts) {
+  const o = opts || {};
   const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : DEFAULTS.backoffMs;
   const raCap = (typeof settings.retryAfterCapMs === "number" && settings.retryAfterCapMs > 0) ? settings.retryAfterCapMs : DEFAULTS.retryAfterCapMs;
-  const fetchTimeout = (typeof settings.fetchTimeoutMs === "number" && settings.fetchTimeoutMs > 0) ? settings.fetchTimeoutMs : DEFAULTS.fetchTimeoutMs;
   const deadlineAt = (typeof o.deadlineAt === "number" && o.deadlineAt > 0)
     ? o.deadlineAt
     : (Date.now() + ((typeof settings.deadlineMs === "number" && settings.deadlineMs > 0) ? settings.deadlineMs : DEFAULTS.deadlineMs));
+  const budget = o.budget || { used: 0, max: MAX_REQUESTS_PER_CHUNK, timeoutRetries: 0, retryIdx: 0 };
 
   let lastErr = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (o.signal && o.signal.aborted) throw new Error("canceled");
-    const remaining = deadlineAt - Date.now();
-    if (remaining <= 0) throw new Error("timeout: زمان کل ترجمه تمام شد");
-
-    const attemptTimeout = Math.max(1, Math.min(fetchTimeout, remaining));
-    const ctl = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, attemptTimeout);
-    const onExtAbort = () => ctl.abort();
-    if (o.signal) o.signal.addEventListener("abort", onExtAbort, { once: true });
+  while (budget.used < budget.max) {
+    if (o.signal && o.signal.aborted) {
+      throw new Error(getSignalAbortReason(o.signal, o.getAbortReason, deadlineAt));
+    }
+    if (Date.now() >= deadlineAt) {
+      throw new Error("deadline-exceeded");
+    }
+    budget.used++;
     try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-        signal: ctl.signal
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const content = extractContent(data);
-        if (!content) throw new Error("bad-response: پاسخ خالی");
-        return { ok: true, content, model };
-      }
-      const errRaw = await res.text().catch(() => "");
-      const safeDetail = redactSecrets(errRaw.slice(0, 220), [settings.apiKey]);
-      lastErr = new Error("http-" + res.status + (safeDetail ? ": " + safeDetail : ""));
-
-      // خطاهای دائمی 4xx (به‌جز 429) هرگز Retry نمی‌شوند
-      const isRetryableStatus = res.status === 429 || res.status >= 500;
-      if (attempt === 0 && isRetryableStatus) {
-        const raMs = parseRetryAfterMs(res.headers && res.headers.get("retry-after"));
-        const wait = Math.min(raMs > 0 ? raMs : backoff, raCap);
-        if (Date.now() + wait >= deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
-        await sleepAbortable(wait, o.signal);
-        continue;
-      }
-      throw lastErr;
+      return await callProviderOnce(settings, messages, Object.assign({}, o, { deadlineAt }));
     } catch (e) {
-      if (e && e.name === "AbortError") {
-        if (o.signal && o.signal.aborted) throw new Error("canceled");
-        lastErr = new Error(timedOut ? "timeout" : "canceled");
-        if (attempt === 0 && timedOut && (deadlineAt - Date.now()) > backoff + 200) {
-          await sleepAbortable(backoff, o.signal);
-          continue;
+      lastErr = e;
+      const code = String((e && e.message) || e).split(":")[0].trim();
+      if (code === "canceled-by-user" || code === "song-changed" || code === "deadline-exceeded" || code === "canceled") {
+        throw e;
+      }
+      if (!e || !e.retryable || budget.used >= budget.max) {
+        throw e;
+      }
+      if (e.retryKind === "request-timeout") {
+        if (budget.timeoutRetries >= MAX_REQUEST_TIMEOUT_RETRIES) {
+          throw e;
         }
-        throw lastErr;
+        budget.timeoutRetries++;
       }
-      const em = String((e && e.message) || e);
-      if (/^http-/.test(em)) throw e;
-      if (/^(canceled|timeout|baseUrl-invalid|no-key)/.test(em)) throw e;
-      lastErr = new Error(redactSecrets(em, [settings.apiKey]));
-      if (attempt === 0 && (deadlineAt - Date.now()) > backoff + 200) {
-        await sleepAbortable(backoff, o.signal);
-        continue;
+      const suggested = (typeof e.suggestedWaitMs === "number" && e.suggestedWaitMs > 0) ? e.suggestedWaitMs : 0;
+      const curRetryIdx = budget.retryIdx || 0;
+      let waitMs;
+      if (e.httpStatus === 429) {
+        waitMs = suggested > 0 ? Math.min(suggested, raCap) : computeBackoffWithJitter(backoff, curRetryIdx, raCap);
+        if (Date.now() + waitMs >= deadlineAt) {
+          // زمان انتظار با Deadline باقی‌مانده سازگار نیست → Retry نشود
+          throw e;
+        }
+      } else {
+        waitMs = suggested > 0 ? Math.min(suggested, raCap) : computeBackoffWithJitter(backoff, curRetryIdx, raCap);
+        if (Date.now() + waitMs >= deadlineAt) {
+          throw new Error("deadline-exceeded");
+        }
       }
-      throw lastErr;
-    } finally {
-      if (o.signal) o.signal.removeEventListener("abort", onExtAbort);
-      clearTimeout(timer);
+      budget.retryIdx = curRetryIdx + 1;
+      await sleepAbortable(waitMs, o.signal, o.getAbortReason, deadlineAt);
     }
   }
   throw lastErr || new Error("bad-response");
@@ -818,19 +1010,44 @@ async function callProvider(settings, messages, opts) {
 
 let rateChain = Promise.resolve();
 let lastCallAt = 0;
-function rateGate(minIntervalMs) {
+async function rateGate(minIntervalMs, signal, getAbortReason, deadlineAt) {
   const gap = (typeof minIntervalMs === "number" && minIntervalMs >= 0) ? minIntervalMs : 900;
-  rateChain = rateChain.then(async () => {
+  if (signal && signal.aborted) {
+    throw new Error(getSignalAbortReason(signal, getAbortReason, deadlineAt));
+  }
+  if (typeof deadlineAt === "number" && deadlineAt > 0 && Date.now() >= deadlineAt) {
+    throw new Error("deadline-exceeded");
+  }
+  let releaseNext;
+  const prev = rateChain;
+  rateChain = new Promise((r) => { releaseNext = r; });
+  try {
+    await prev;
+    if (signal && signal.aborted) {
+      throw new Error(getSignalAbortReason(signal, getAbortReason, deadlineAt));
+    }
+    if (typeof deadlineAt === "number" && deadlineAt > 0 && Date.now() >= deadlineAt) {
+      throw new Error("deadline-exceeded");
+    }
     const wait = Math.max(0, lastCallAt + gap - Date.now());
-    if (wait) await sleep(wait);
+    if (wait > 0) {
+      await sleepAbortable(wait, signal, getAbortReason, deadlineAt);
+    }
+    if (signal && signal.aborted) {
+      throw new Error(getSignalAbortReason(signal, getAbortReason, deadlineAt));
+    }
+    if (typeof deadlineAt === "number" && deadlineAt > 0 && Date.now() >= deadlineAt) {
+      throw new Error("deadline-exceeded");
+    }
     lastCallAt = Date.now();
-  });
-  return rateChain;
+  } finally {
+    releaseNext();
+  }
 }
 
 /* ---------------- ارکستراسیون ترجمهٔ یک آهنگ ---------------- */
 
-const inflight = new Map(); // key -> { promise, ctl, song }
+const inflight = new Map(); // key -> { promise, ctl, song, abortReason, abortWith }
 
 const CHUNK_SIZE = 40;
 
@@ -838,13 +1055,24 @@ function songSig(song) {
   return (song.trackId || "") + "\u00a7" + (song.title || "") + "\u00a7" + (song.artist || "");
 }
 
-/* لغو درخواست‌های در جریانِ یک آهنگ (وقتی content script آهنگ را عوض می‌کند)
+function buildCacheKey(song, settings, activeModel) {
+  const provId = (settings && settings.provider) || "gemini";
+  const style = (settings && settings.style) || "poetic";
+  const lang = (settings && settings.targetLang) || "fa";
+  return songKey(song) + ":pv=" + PROMPT_VERSION + ":" + provId + ":" + activeModel + ":" + style + ":" + lang;
+}
+
+/* لغو درخواست‌های در جریانِ یک آهنگ با علت صریح (song-changed یا canceled-by-user)
  * تا سهمیهٔ پرووایدر روی آهنگی که دیگر گوش نمی‌دهیم هدر نرود. */
-function abortSong(song) {
+function abortSong(song, reason) {
   const sig = songSig(song);
+  const cleanReason = normalizeAbortReason(reason, "song-changed");
   let n = 0;
   inflight.forEach((entry) => {
-    if (songSig(entry.song) === sig) { entry.ctl.abort(); n++; }
+    if (songSig(entry.song) === sig) {
+      entry.abortWith(cleanReason);
+      n++;
+    }
   });
   return n;
 }
@@ -854,7 +1082,7 @@ async function translateTrack(song, lines, opts) {
   const settings = await getSettings();
   const prov = PROVIDERS[settings.provider] || PROVIDERS.gemini;
   const activeModel = settings.model || (prov.models[0] || "");
-  const key = songKey(song) + ":" + settings.provider + ":" + activeModel + ":" + (settings.style || "poetic") + ":" + (settings.targetLang || "fa");
+  const key = buildCacheKey(song, settings, activeModel);
   if (!force) {
     const cached = await cacheGet(key, settings);
     if (cached) return { fromCache: true, lines: cached };
@@ -862,13 +1090,24 @@ async function translateTrack(song, lines, opts) {
   const existing = inflight.get(key);
   if (existing) {
     if (!force) return existing.promise;
-    try { existing.ctl.abort(); } catch (e) {}
+    existing.abortWith("canceled-by-user");
   }
 
   const ctl = new AbortController();
+  let abortReason = null;
+  const abortWith = (reason) => {
+    if (!abortReason) abortReason = normalizeAbortReason(reason, "canceled");
+    if (!ctl.signal.aborted) {
+      try { ctl.abort(abortReason); } catch (e) { ctl.abort(); }
+    }
+  };
+  const getAbortReason = () => abortReason;
+
   const deadlineMs = (typeof settings.deadlineMs === "number" && settings.deadlineMs > 0) ? settings.deadlineMs : DEFAULTS.deadlineMs;
+  const backoff = (typeof settings.backoffMs === "number" && settings.backoffMs >= 0) ? settings.backoffMs : DEFAULTS.backoffMs;
+  const raCap = (typeof settings.retryAfterCapMs === "number" && settings.retryAfterCapMs > 0) ? settings.retryAfterCapMs : DEFAULTS.retryAfterCapMs;
   const deadlineAt = Date.now() + deadlineMs;
-  const deadlineTimer = setTimeout(() => ctl.abort(), deadlineMs);
+  const deadlineTimer = setTimeout(() => abortWith("deadline-exceeded"), deadlineMs);
 
   const p = (async () => {
     const parts = [];
@@ -877,32 +1116,51 @@ async function translateTrack(song, lines, opts) {
     for (let pi = 0; pi < parts.length; pi++) {
       const part = parts[pi];
       const partSong = Object.assign({}, song, { part: parts.length > 1 ? (pi + 1) + "/" + parts.length : "1/1" });
+      // بودجهٔ مشترک برای خطاهای شبکه/HTTP/Timeout و پاسخ نامعتبر مدل (حداکثر ۳ درخواست واقعی در هر بخش)
+      const budget = { used: 0, max: MAX_REQUESTS_PER_CHUNK, timeoutRetries: 0, retryIdx: 0 };
       let parsed = null;
-      let lastErr = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        if (ctl.signal.aborted) throw new Error(Date.now() >= deadlineAt ? "timeout: زمان کل ترجمه تمام شد" : "canceled");
-        if (Date.now() >= deadlineAt) throw new Error("timeout: زمان کل ترجمه تمام شد");
-        const reminder = attempt === 0 ? null :
-          "Your previous reply was invalid (" + (lastErr && lastErr.reason ? lastErr.reason : "parse error") + "). " +
+      let lastParseErr = null;
+
+      while (budget.used < budget.max) {
+        if (ctl.signal.aborted) throw new Error(getSignalAbortReason(ctl.signal, getAbortReason, deadlineAt));
+        if (Date.now() >= deadlineAt) throw new Error("deadline-exceeded");
+
+        const reminder = !lastParseErr ? null :
+          "Your previous reply was invalid (" + (lastParseErr.reason || "parse error") + "). " +
           "Now reply with a raw JSON object only: {\"lines\":[...]} containing exactly " + part.length + " strings, one per input line, same order. No fences, no commentary.";
-        await rateGate(settings.minIntervalMs);
+
+        await rateGate(settings.minIntervalMs, ctl.signal, getAbortReason, deadlineAt);
         const msgs = buildMessages(partSong, part, settings, { reminder });
+
         const r = await callProvider(settings, msgs, {
           maxTokens: Math.max(2500, part.length * 80),
           signal: ctl.signal,
-          deadlineAt
+          getAbortReason,
+          deadlineAt,
+          budget
         });
+
         parsed = parseTranslation(r.content, part.length, part);
         if (parsed.ok) break;
-        lastErr = parsed;
+        lastParseErr = parsed;
+
+        if (budget.used >= budget.max) break;
+        const curRetryIdx = budget.retryIdx || 0;
+        const waitMs = computeBackoffWithJitter(backoff, curRetryIdx, raCap);
+        budget.retryIdx = curRetryIdx + 1;
+        if (Date.now() + waitMs >= deadlineAt) {
+          throw new Error("deadline-exceeded");
+        }
+        await sleepAbortable(waitMs, ctl.signal, getAbortReason, deadlineAt);
       }
+
       if (!parsed || !parsed.ok) {
-        throw new Error("bad-response (" + (parsed && parsed.reason ? parsed.reason : "unknown") + ")");
+        throw new Error("bad-response: " + (lastParseErr && lastParseErr.reason ? lastParseErr.reason : (parsed && parsed.reason ? parsed.reason : "unknown")));
       }
       out.push.apply(out, parsed.lines);
     }
     if (out.length !== lines.length || out.some((x) => typeof x !== "string")) {
-      throw new Error("bad-response (final-count-mismatch)");
+      throw new Error("bad-response: final-count-mismatch");
     }
     await cacheSet(key, out, settings);
     return { fromCache: false, lines: out };
@@ -912,7 +1170,7 @@ async function translateTrack(song, lines, opts) {
     if (cur && cur.promise === p) inflight.delete(key);
   });
 
-  inflight.set(key, { promise: p, ctl, song });
+  inflight.set(key, { promise: p, ctl, song, get abortReason() { return abortReason; }, abortWith });
   return p;
 }
 
@@ -1616,7 +1874,7 @@ async function handleRuntimeMessage(msg, sender) {
         if (!msg.song || typeof msg.song !== "object") {
           return { ok: false, error: "دادهٔ لغو نامعتبر است", code: "invalid-payload" };
         }
-        return { ok: true, aborted: abortSong(msg.song) };
+        return { ok: true, aborted: abortSong(msg.song, msg.reason) };
       }
       case "extractCoverColor": {
         if (!isAllowedCoverUrl(msg.imageUrl)) {
@@ -1696,13 +1954,16 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     __test: {
       DEFAULTS, PROVIDERS, SECRETS_KEY, CACHE_KEY, MESSAGE_PERMISSIONS,
+      PROMPT_VERSION, MAX_REQUESTS_PER_CHUNK, MAX_REQUEST_TIMEOUT_RETRIES,
       getSettings, getPublicSettings, getPrivateSettings, saveSettings, saveEnabledOnly, clearAllApiKeys,
       ensureSecretsMigrated, normalizeSettings, sanitizePublicSettings,
       faError, redactSecrets, isAllowedCoverUrl, validateCustomBaseUrl,
       classifySender, handleRuntimeMessage,
       cacheGet, cacheSet, cacheStats, cacheAll: () => storageGet(CACHE_KEY),
-      songKey, hashStr, buildMessages, parseTranslation,
-      callProvider, parseRetryAfterMs, translateTrack, fetchModels, filterUsableModels, isAllowedModel,
+      songKey, buildCacheKey, hashStr, buildMessages, parseTranslation,
+      callProvider, callProviderOnce, parseRetryAfterMs, parseDurationToMs,
+      extractGeminiRetryDelayMs, extractRetryDelayMs, computeBackoffWithJitter,
+      translateTrack, fetchModels, filterUsableModels, isAllowedModel,
       runTest, rateGate, abortSong, songSig, extractCoverColor
     }
   };
