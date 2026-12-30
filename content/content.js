@@ -58,10 +58,10 @@
   function readCleanText(el) {
     if (!el) return "";
     // اگر اسپاتیفای برای انیمیشن اسکرول متن را در aria-hidden="true" تکرار کرده باشد، فقط نسخهٔ اصلی را بخوان
-    const hidden = el.querySelectorAll("[aria-hidden='true'], #fal-btn, .fal-translation");
+    const hidden = el.querySelectorAll("[aria-hidden='true'], #fal-btn, #fal-popover, #fal-error-chip, .fal-translation");
     if (hidden.length > 0 && el.cloneNode) {
       const clone = el.cloneNode(true);
-      clone.querySelectorAll("[aria-hidden='true'], #fal-btn, .fal-translation").forEach((n) => n.remove());
+      clone.querySelectorAll("[aria-hidden='true'], #fal-btn, #fal-popover, #fal-error-chip, .fal-translation").forEach((n) => n.remove());
       const cleaned = normText(clone.textContent);
       if (cleaned) return cleaned;
     }
@@ -70,7 +70,7 @@
 
   function isInsideQueueOrCards(el) {
     if (!el || !el.closest) return false;
-    return !!el.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-toast, [data-testid='lyrics-npv-section'], [data-testid='queue-panel'], .YobB51jI5MqFtV09iBY1");
+    return !!el.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-popover, #fal-error-chip, #fal-toast, [data-testid='lyrics-npv-section'], [data-testid='queue-panel'], .YobB51jI5MqFtV09iBY1");
   }
 
   function queryFirstVisible(sels, root) {
@@ -336,14 +336,14 @@
       const headerHeading = findNativeLyricsHeading(sec);
       const candidates = Array.from(sec.querySelectorAll("div, p, button, li"));
       for (const el of candidates) {
-        if (el.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-toast, header, h1, h2, h3, .fal-translation, .fal-npv-header-row")) continue;
+        if (el.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-popover, #fal-error-chip, #fal-toast, header, h1, h2, h3, .fal-translation, .fal-npv-header-row")) continue;
         if (headerHeading && (el === headerHeading || el.contains(headerHeading))) continue;
         if (el.querySelector(".fal-npv-header-row, h1, h2, h3, h4")) continue;
         if (el.getAttribute("aria-hidden") === "true") continue;
         if (!isLayoutVisible(el, 16, 8)) continue;
 
         const hasNestedBlockWithText = Array.from(el.querySelectorAll("div, p, button, li, h1, h2, h3, h4, h5, h6")).some((sub) => {
-          if (sub.id === "fal-btn" || (sub.closest && sub.closest("#fal-btn"))) return false;
+          if (sub.id === "fal-btn" || sub.id === "fal-popover" || sub.id === "fal-error-chip" || (sub.closest && sub.closest("#fal-btn, #fal-popover, #fal-error-chip"))) return false;
           if (sub.classList && sub.classList.contains("fal-translation")) return false;
           if (sub.getAttribute("aria-hidden") === "true") return false;
           return isTranslatable(getOriginalText(sub));
@@ -379,15 +379,28 @@
     return all.filter((el) => el.closest("#lyrify-full-view"));
   }
 
-  /* پیام خطای خوانا روی صفحه — خطا فقط در tooltip دکمه پنهان می‌ماند و
-   * کاربر نمی‌فهمد چرا «در حال ترجمه…» مانده؛ این باکس ۱۰ ثانیه دیده می‌شود */
+  /* پیام خطای خوانا — اولویت نمایش مستقیماً زیر دکمهٔ ترجمه (و کلیک روی خود پیام = تلاش مجدد) */
   let toastTimer = 0;
   function showToast(text) {
+    if (text) state.errorText = text;
+    const b = document.getElementById("fal-btn") || toggleBtnEl;
+    if (b && b.isConnected && state.status === "error") {
+      updateErrorChip();
+      if (popoverOpen) renderPopoverState();
+      return;
+    }
     let t = document.getElementById("fal-toast");
     if (!t) {
       t = document.createElement("div");
       t.id = "fal-toast";
-      document.documentElement.appendChild(t);
+      t.title = "برای تلاش مجدد کلیک کن";
+      t.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        t.classList.remove("show");
+        retryTranslationNow();
+      });
+      getOverlayRoot().appendChild(t);
     }
     t.textContent = text;
     t.classList.add("show");
@@ -543,7 +556,7 @@
   function getOriginalText(el) {
     if (!el) return "";
     const clone = el.cloneNode(true);
-    clone.querySelectorAll(".fal-translation, #fal-btn").forEach((n) => n.remove());
+    clone.querySelectorAll(".fal-translation, #fal-btn, #fal-popover, #fal-error-chip").forEach((n) => n.remove());
     return normText(clone.textContent);
   }
 
@@ -614,12 +627,12 @@
   function isLyrifyOnlyMutation(m) {
     const rawTarget = m.target;
     const target = rawTarget && rawTarget.nodeType === 3 ? rawTarget.parentElement : rawTarget;
-    if (target && target.closest && target.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-toast, [data-testid='playback-position'], [data-testid='playback-progressbar']")) {
+    if (target && target.closest && target.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-popover, #fal-error-chip, #fal-toast, [data-testid='playback-position'], [data-testid='playback-progressbar']")) {
       return true;
     }
     if (target && target.classList && target.classList.contains("fal-translation")) return true;
     const isLyrifyNode = (n) => n && n.nodeType === 1 && (
-      n.id === "fal-btn" || n.id === "fal-toast" || n.id === "lyrify-native-card" || n.id === "lyrify-full-view" ||
+      n.id === "fal-btn" || n.id === "fal-popover" || n.id === "fal-error-chip" || n.id === "fal-toast" || n.id === "lyrify-native-card" || n.id === "lyrify-full-view" ||
       (n.classList && n.classList.contains("fal-translation"))
     );
     if (m.addedNodes && m.addedNodes.length) {
@@ -735,7 +748,7 @@
   }
 
   function isVisibleRealLyricLine(el) {
-    if (!el || el.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-toast")) return false;
+    if (!el || el.closest("#lyrify-native-card, #lyrify-full-view, #fal-btn, #fal-popover, #fal-error-chip, #fal-toast")) return false;
     if (!isElementVisible(el, 10, 6)) return false;
     const t = normText(el.textContent || "");
     return t.length > 0;
@@ -1285,8 +1298,15 @@
     const card = document.getElementById("lyrify-native-card");
     const full = document.getElementById("lyrify-full-view");
     const btn = document.getElementById("fal-btn") || toggleBtnEl;
+    const rootFallback = document.documentElement || document.body;
     if (btn && ((card && card.contains(btn)) || (full && full.contains(btn)))) {
-      (document.documentElement || document.body).appendChild(btn);
+      rootFallback.appendChild(btn);
+    }
+    if (popoverEl && ((card && card.contains(popoverEl)) || (full && full.contains(popoverEl)))) {
+      rootFallback.appendChild(popoverEl);
+    }
+    if (errorChipEl && ((card && card.contains(errorChipEl)) || (full && full.contains(errorChipEl)))) {
+      rootFallback.appendChild(errorChipEl);
     }
     if (card) card.remove();
     if (full) full.remove();
@@ -1596,8 +1616,15 @@
       document.removeEventListener("mozfullscreenchange", full._onFsChange);
     }
     const btn = document.getElementById("fal-btn") || toggleBtnEl;
+    const rootFallback = document.documentElement || document.body;
     if (btn && full.contains(btn)) {
-      (document.documentElement || document.body).appendChild(btn);
+      rootFallback.appendChild(btn);
+    }
+    if (popoverEl && full.contains(popoverEl)) {
+      rootFallback.appendChild(popoverEl);
+    }
+    if (errorChipEl && full.contains(errorChipEl)) {
+      rootFallback.appendChild(errorChipEl);
     }
     full.remove();
     placeToggleButton(btn);
@@ -1670,6 +1697,10 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (popoverOpen) {
+        closePopover();
+        return;
+      }
       const full = document.getElementById("lyrify-full-view");
       if (full) closeFullView();
     }
@@ -1891,13 +1922,122 @@
     return info.trackId + "\u00a7" + info.title + "\u00a7" + info.artist;
   }
 
-  /* ---------------- دکمهٔ وضعیت/کنترل ---------------- */
+  /* ---------------- دکمهٔ آیکن ترجمه، منوی سریع و چیپ خطا ---------------- */
 
+  const SVG_NS = "http://www.w3.org/2000/svg";
   let toggleBtnEl = null;
   let activeBtnMode = "fal-mode-float-bl";
   let btnPointerDownAt = 0;
+  let popoverEl = null;
+  let popoverOpen = false;
+  let errorChipEl = null;
+  let popoverRefs = null;
+  let popoverModels = [];
+  let popoverModelsLoading = false;
+  let popoverSizeSaveTimer = 0;
+  let overlayResizeBound = false;
 
-  function updateFloatBottomOffset() {
+  function getOverlayRoot() {
+    return document.fullscreenElement
+      || document.mozFullScreenElement
+      || document.webkitFullscreenElement
+      || document.documentElement
+      || document.body;
+  }
+
+  function svgEl(tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach((k) => el.setAttribute(k, String(attrs[k])));
+    }
+    return el;
+  }
+
+  function createTranslateIcon() {
+    const svg = svgEl("svg", {
+      viewBox: "0 0 24 24",
+      width: 17,
+      height: 17,
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.9,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      class: "fal-ico",
+      "aria-hidden": "true"
+    });
+    svg.appendChild(svgEl("path", { d: "m5 8 6 6" }));
+    svg.appendChild(svgEl("path", { d: "m4 14 6-6 2-3" }));
+    svg.appendChild(svgEl("path", { d: "M2 5h12" }));
+    svg.appendChild(svgEl("path", { d: "M7 2h1" }));
+    svg.appendChild(svgEl("path", { d: "m22 22-5-10-5 10" }));
+    svg.appendChild(svgEl("path", { d: "M14 18h6" }));
+    return svg;
+  }
+
+  function createGearIcon() {
+    const svg = svgEl("svg", {
+      viewBox: "0 0 24 24",
+      width: 15,
+      height: 15,
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.9,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    svg.appendChild(svgEl("circle", { cx: 12, cy: 12, r: 3 }));
+    svg.appendChild(svgEl("path", {
+      d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+    }));
+    return svg;
+  }
+
+  function createRetranslateIcon() {
+    const svg = svgEl("svg", {
+      viewBox: "0 0 24 24",
+      width: 13,
+      height: 13,
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 2,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    svg.appendChild(svgEl("path", { d: "M21 12a9 9 0 1 1-2.64-6.36" }));
+    svg.appendChild(svgEl("polyline", { points: "21 3 21 9 15 9" }));
+    return svg;
+  }
+
+  function createPowerIcon() {
+    const svg = svgEl("svg", {
+      viewBox: "0 0 24 24",
+      width: 13,
+      height: 13,
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 2.1,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    svg.appendChild(svgEl("path", { d: "M12 2v10" }));
+    svg.appendChild(svgEl("path", { d: "M18.36 6.64a9 9 0 1 1-12.73 0" }));
+    return svg;
+  }
+
+  function ensureBtnIcon(b) {
+    if (!b) return;
+    if (b.childNodes.length === 1 && b.firstChild.nodeType === 1 && b.firstChild.classList && b.firstChild.classList.contains("fal-ico")) {
+      return;
+    }
+    while (b.firstChild) b.removeChild(b.firstChild);
+    b.appendChild(createTranslateIcon());
+  }
+
+  function updateFloatOffsets() {
     const root = document.documentElement;
     if (!root || !root.style) return;
     let bottomPx = 102;
@@ -1909,6 +2049,100 @@
       }
     }
     root.style.setProperty("--lyrify-float-bottom", bottomPx + "px");
+
+    let topPx = 76;
+    const topNav = document.querySelector("[data-testid='global-nav-bar'], .Root__globalNav");
+    if (topNav) {
+      const nr = topNav.getBoundingClientRect();
+      if (nr.height > 10 && nr.bottom > 0 && nr.bottom < 140) {
+        topPx = Math.max(18, Math.round(nr.bottom + 14));
+      }
+    }
+    root.style.setProperty("--lyrify-float-top", topPx + "px");
+  }
+
+  function getGlobalNavBottom() {
+    const topNav = document.querySelector("[data-testid='global-nav-bar'], .Root__globalNav");
+    if (topNav) {
+      const nr = topNav.getBoundingClientRect();
+      if (nr.height > 10 && nr.bottom > 0 && nr.bottom < 140) {
+        return nr.bottom;
+      }
+    }
+    return 0;
+  }
+
+  function findSpotifyTopRightToolbar() {
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const navBottom = getGlobalNavBottom();
+    const selectors = [
+      "[data-testid='control-button-npv']",
+      "[data-testid='control-button-queue']",
+      "[data-testid='lyrics-button']",
+      "[data-testid='fullscreen-mode-button']",
+      "[data-testid='fullscreen-button']",
+      "[data-testid='cinema-mode-button']",
+      "button[aria-label*='Now playing view' i]",
+      "button[aria-label*='Queue' i]",
+      "button[aria-label*='Lyrics' i]",
+      "button[aria-label*='Full screen' i]",
+      "button[aria-label*='Fullscreen' i]",
+      "button[aria-label*='Expand' i]",
+      "button[aria-label*='Exit' i]",
+      "button[aria-label*='تمام']"
+    ];
+    const seen = new Set();
+    const candidates = [];
+    for (const sel of selectors) {
+      document.querySelectorAll(sel).forEach((el) => {
+        if (seen.has(el)) return;
+        seen.add(el);
+        if (el.id === "fal-btn") return;
+        if (el.closest("#lyrify-full-view, #lyrify-native-card, #fal-popover, #fal-error-chip, [data-testid='global-nav-bar'], .Root__globalNav, [data-testid='now-playing-bar'], footer[data-testid='now-playing-bar'], aside[aria-label='Now playing bar'], .Root__now-playing-bar")) return;
+        if (!isElementVisible(el, 16, 16)) return;
+        const r = el.getBoundingClientRect();
+        if (r.top < Math.max(0, navBottom - 4) || r.top > vh * 0.36) return;
+        if (r.left < vw * 0.45) return;
+        if (r.height > 60) return;
+        candidates.push(el);
+      });
+    }
+    if (!candidates.length) return null;
+
+    // بالا رفتن تا نوار افقی مشترک آیکن‌های بالا سمت راست
+    let best = null;
+    for (const el of candidates) {
+      let node = el.parentElement;
+      let picked = null;
+      for (let depth = 0; depth < 6 && node && node !== document.body && node !== document.documentElement; depth++) {
+        if (node.closest && node.closest("[data-testid='global-nav-bar'], .Root__globalNav")) break;
+        let cs;
+        try { cs = window.getComputedStyle(node); } catch (e) { break; }
+        const nr = node.getBoundingClientRect();
+        if (nr.height > 68 || nr.width > vw * 0.65 || nr.top < Math.max(0, navBottom - 8)) break;
+        const isRowFlex = cs.display && cs.display.includes("flex") && (!cs.flexDirection || cs.flexDirection.startsWith("row"));
+        if (isRowFlex) {
+          const btnCount = Array.from(node.querySelectorAll("button, a[role='button']")).filter((ch) => ch.id !== "fal-btn" && isElementVisible(ch, 12, 12)).length;
+          if (btnCount >= 2) {
+            picked = { container: node, btnCount, left: nr.left, right: nr.right };
+          }
+        }
+        node = node.parentElement;
+      }
+      if (picked && (!best || picked.btnCount > best.btnCount || (picked.btnCount === best.btnCount && picked.right > best.right))) {
+        best = picked;
+      }
+    }
+    if (best) {
+      return { container: best.container, insertBeforeEl: best.container.firstElementChild || null };
+    }
+    // پشتیبان: کنار اولین دکمهٔ پیداشده
+    const first = candidates.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0];
+    if (first && first.parentElement) {
+      return { container: first.parentElement, insertBeforeEl: first };
+    }
+    return null;
   }
 
   function bindButtonEvents(b) {
@@ -1930,9 +2164,8 @@
     const candidates = Array.from(sec.querySelectorAll("h1, h2, h3, h4, span, p, div"));
     let best = null;
     for (const el of candidates) {
-      if (el.id === "fal-btn" || (el.closest && el.closest("#fal-btn, .fal-translation, [data-testid='lyrics-line'], [data-testid='fullscreen-lyric']"))) continue;
+      if (el.id === "fal-btn" || (el.closest && el.closest("#fal-btn, #fal-popover, #fal-error-chip, .fal-translation, [data-testid='lyrics-line'], [data-testid='fullscreen-lyric']"))) continue;
       if (!isElementVisible(el, 16, 10)) continue;
-      // فقط المان‌هایی که خودشان متن کوتاه عنوان "Lyrics" را دارند (نه کل ظرف والد)
       const hasSubHeading = Array.from(el.children || []).some((ch) => {
         if (ch.id === "fal-btn") return false;
         const subTxt = readCleanText(ch);
@@ -1997,7 +2230,7 @@
 
   function applyBtnModeClass(b, mode) {
     activeBtnMode = mode;
-    b.classList.remove("fal-mode-docked", "fal-mode-float-bl", "fal-mode-full");
+    b.classList.remove("fal-mode-docked", "fal-mode-full-bar", "fal-mode-float-tr", "fal-mode-float-bl");
     b.classList.add(mode);
     syncBtnCardTheme(b);
   }
@@ -2006,6 +2239,7 @@
     const b = btnArg || document.getElementById("fal-btn") || toggleBtnEl;
     if (!b) return;
     toggleBtnEl = b;
+    ensureBtnIcon(b);
     bindButtonEvents(b);
 
     // حین کلیک (بین pointerdown تا click)، عنصر را در DOM جابجا نکن تا رویداد click لغو نشود
@@ -2013,12 +2247,21 @@
       return;
     }
 
-    updateFloatBottomOffset();
+    updateFloatOffsets();
 
     const full = document.getElementById("lyrify-full-view");
     if (full && full.isConnected) {
-      if (b.parentElement !== full) full.appendChild(b);
-      applyBtnModeClass(b, "fal-mode-full");
+      const controls = full.querySelector(".lyrify-full-controls");
+      if (controls) {
+        if (b.parentElement !== controls) {
+          controls.insertBefore(b, controls.firstChild || null);
+        }
+        applyBtnModeClass(b, "fal-mode-full-bar");
+      } else {
+        if (b.parentElement !== full) full.appendChild(b);
+        applyBtnModeClass(b, "fal-mode-float-tr");
+      }
+      repositionOverlays();
       return;
     }
 
@@ -2032,6 +2275,7 @@
         if (titleWrap) {
           if (b.parentElement !== titleWrap) titleWrap.appendChild(b);
           applyBtnModeClass(b, "fal-mode-docked");
+          repositionOverlays();
           return;
         }
       }
@@ -2068,19 +2312,39 @@
             if (b.parentElement !== headingEl) headingEl.appendChild(b);
           }
           applyBtnModeClass(b, "fal-mode-docked");
+          repositionOverlays();
           return;
         }
       }
     }
 
-    const rootTarget = document.documentElement || document.body;
+    if (onMainLyrics || isDomFs) {
+      const toolbar = findSpotifyTopRightToolbar();
+      if (toolbar && toolbar.container) {
+        if (b.parentElement !== toolbar.container) {
+          toolbar.container.insertBefore(b, toolbar.insertBeforeEl || null);
+        }
+        applyBtnModeClass(b, "fal-mode-full-bar");
+        repositionOverlays();
+        return;
+      }
+      const rootTarget = getOverlayRoot();
+      if (b.parentElement !== rootTarget) rootTarget.appendChild(b);
+      applyBtnModeClass(b, "fal-mode-float-tr");
+      repositionOverlays();
+      return;
+    }
+
+    const rootTarget = getOverlayRoot();
     if (b.parentElement !== rootTarget) rootTarget.appendChild(b);
     applyBtnModeClass(b, "fal-mode-float-bl");
+    repositionOverlays();
   }
 
   function ensureButton() {
     const existing = document.getElementById("fal-btn") || toggleBtnEl;
     if (existing) {
+      ensureBtnIcon(existing);
       bindButtonEvents(existing);
       placeToggleButton(existing);
       return;
@@ -2088,12 +2352,482 @@
     const b = document.createElement("button");
     b.id = "fal-btn";
     b.type = "button";
-    b.dir = "rtl";
+    b.setAttribute("aria-label", "Lyrify");
+    b.setAttribute("aria-haspopup", "dialog");
+    b.setAttribute("aria-expanded", "false");
     b.title = "Lyrify";
+    ensureBtnIcon(b);
     bindButtonEvents(b);
     toggleBtnEl = b;
-    document.documentElement.appendChild(b);
+    getOverlayRoot().appendChild(b);
     setStatus(state.status);
+  }
+
+  function positionElementNearBtn(el, btn, preferredW) {
+    if (!el || !btn || !btn.isConnected) return;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const r = btn.getBoundingClientRect();
+    const elW = Math.min(el.offsetWidth || preferredW || 276, vw - 20);
+    const elH = el.offsetHeight || 120;
+
+    let left = r.right - elW;
+    if (left < 10) left = r.left;
+    if (left + elW > vw - 10) left = vw - elW - 10;
+    if (left < 10) left = 10;
+
+    let top = r.bottom + 8;
+    if (top + elH > vh - 12 && (r.top - elH - 8) >= 10) {
+      top = r.top - elH - 8;
+    } else if (top + elH > vh - 12) {
+      top = Math.max(10, vh - elH - 12);
+    }
+
+    el.style.left = Math.round(left) + "px";
+    el.style.top = Math.round(top) + "px";
+    el.style.right = "auto";
+    el.style.bottom = "auto";
+  }
+
+  function repositionOverlays() {
+    const b = document.getElementById("fal-btn") || toggleBtnEl;
+    if (!b || !b.isConnected) return;
+    const root = getOverlayRoot();
+    if (popoverOpen && popoverEl) {
+      if (popoverEl.parentElement !== root) root.appendChild(popoverEl);
+      positionElementNearBtn(popoverEl, b, 276);
+    }
+    if (errorChipEl && errorChipEl.style.display !== "none") {
+      if (errorChipEl.parentElement !== root) root.appendChild(errorChipEl);
+      positionElementNearBtn(errorChipEl, b, 268);
+    }
+  }
+
+  function bindOverlayListeners() {
+    if (overlayResizeBound) return;
+    overlayResizeBound = true;
+    window.addEventListener("resize", () => repositionOverlays(), { passive: true });
+    window.addEventListener("scroll", () => repositionOverlays(), { passive: true, capture: true });
+    document.addEventListener("fullscreenchange", () => { placeToggleButton(); repositionOverlays(); });
+    document.addEventListener("webkitfullscreenchange", () => { placeToggleButton(); repositionOverlays(); });
+    document.addEventListener("mozfullscreenchange", () => { placeToggleButton(); repositionOverlays(); });
+    document.addEventListener("mousedown", (e) => {
+      if (!popoverOpen) return;
+      const t = e.target;
+      if (popoverEl && popoverEl.contains(t)) return;
+      const b = document.getElementById("fal-btn") || toggleBtnEl;
+      if (b && b.contains(t)) return;
+      closePopover();
+    }, true);
+  }
+
+  function statusBadgeInfo(kind) {
+    if (kind === "busy") return { text: "در حال ترجمه…", cls: "is-busy" };
+    if (kind === "searching") return { text: "جستجوی لایریک…", cls: "is-busy" };
+    if (kind === "done") return { text: "فعال", cls: "is-done" };
+    if (kind === "error") return { text: "خطا", cls: "is-error" };
+    if (kind === "off") return { text: "خاموش", cls: "is-off" };
+    if (kind === "persian") return { text: "فارسی", cls: "" };
+    if (kind === "notfound") return { text: "پیدا نشد", cls: "" };
+    return { text: "آماده", cls: "" };
+  }
+
+  function ensureErrorChip() {
+    if (errorChipEl && errorChipEl.isConnected) return errorChipEl;
+    if (!errorChipEl) {
+      const chip = document.createElement("button");
+      chip.id = "fal-error-chip";
+      chip.type = "button";
+      chip.style.display = "none";
+      const msgSpan = document.createElement("span");
+      msgSpan.className = "fal-err-msg";
+      const ctaSpan = document.createElement("span");
+      ctaSpan.className = "fal-err-cta";
+      ctaSpan.textContent = "کلیک روی پیام: تلاش مجدد";
+      chip.appendChild(msgSpan);
+      chip.appendChild(ctaSpan);
+      chip.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        retryTranslationNow();
+      });
+      errorChipEl = chip;
+    }
+    getOverlayRoot().appendChild(errorChipEl);
+    return errorChipEl;
+  }
+
+  function updateErrorChip() {
+    const shouldShow = state.status === "error" && !!state.errorText && !popoverOpen;
+    if (!shouldShow) {
+      if (errorChipEl) errorChipEl.style.display = "none";
+      return;
+    }
+    const chip = ensureErrorChip();
+    const msgSpan = chip.querySelector(".fal-err-msg");
+    if (msgSpan) msgSpan.textContent = state.errorText;
+    chip.style.display = "block";
+    repositionOverlays();
+  }
+
+  function retryTranslationNow() {
+    abortCurrentWork("canceled-by-user");
+    state.errorText = "";
+    state.errorUntil = 0;
+    state.lastReqKey = "";
+    state.fallbackCheckedSig = "";
+    state.noLyricsTicks = 0;
+    state.forceRetranslate = true;
+    const toast = document.getElementById("fal-toast");
+    if (toast) toast.classList.remove("show");
+    if (!state.settings.enabled) {
+      state.settings.enabled = true;
+      try { sendMessage({ type: "saveSettings", patch: { enabled: true } }).catch(() => {}); } catch (err) {}
+    }
+    setStatus("idle");
+    scheduleGather(50);
+  }
+
+  function populatePopoverModelSelect() {
+    if (!popoverRefs || !popoverRefs.modelSelect) return;
+    const sel = popoverRefs.modelSelect;
+    const activeModel = String((state.settings && state.settings.model) || "");
+    while (sel.firstChild) sel.removeChild(sel.firstChild);
+
+    const list = Array.isArray(popoverModels) ? popoverModels.slice() : [];
+    const seen = new Set();
+    const addOpt = (id, label) => {
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = label || id;
+      if (id === activeModel) opt.selected = true;
+      sel.appendChild(opt);
+    };
+
+    if (popoverModelsLoading && !list.length) {
+      if (activeModel) addOpt(activeModel, activeModel);
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.disabled = true;
+      opt.textContent = "در حال بارگذاری مدل‌ها…";
+      sel.appendChild(opt);
+      return;
+    }
+
+    list.forEach((m) => {
+      const id = typeof m === "string" ? m : (m && m.id);
+      if (!id) return;
+      const label = (m && m.recommended) ? (id + " ★") : id;
+      addOpt(id, label);
+    });
+    if (activeModel && !seen.has(activeModel)) {
+      addOpt(activeModel, activeModel);
+    }
+    if (!sel.children.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.disabled = true;
+      opt.textContent = "مدلی یافت نشد";
+      sel.appendChild(opt);
+    }
+  }
+
+  async function loadPopoverModels() {
+    popoverModelsLoading = true;
+    populatePopoverModelSelect();
+    try {
+      const res = await sendMessage({ type: "contentListModels" });
+      if (res && res.ok) {
+        popoverModels = Array.isArray(res.models) ? res.models : [];
+        if (res.activeModel && state.settings && !state.settings.model) {
+          state.settings.model = res.activeModel;
+        }
+      }
+    } catch (e) {
+      /* در صورت خطا همان مدل فعلی در لیست می‌ماند */
+    } finally {
+      popoverModelsLoading = false;
+      populatePopoverModelSelect();
+    }
+  }
+
+  function renderPopoverState() {
+    if (!popoverRefs) return;
+    const cfg = state.settings || {};
+    const enabled = cfg.enabled !== false && state.status !== "off";
+
+    const badge = statusBadgeInfo(state.status);
+    popoverRefs.statusBadge.textContent = badge.text;
+    popoverRefs.statusBadge.className = "fal-pop-status" + (badge.cls ? " " + badge.cls : "");
+
+    if (state.status === "error" && state.errorText) {
+      popoverRefs.errorBox.style.display = "block";
+      popoverRefs.errorMsg.textContent = state.errorText;
+    } else {
+      popoverRefs.errorBox.style.display = "none";
+      popoverRefs.errorMsg.textContent = "";
+    }
+
+    popoverRefs.toggleBtn.classList.toggle("is-active", enabled);
+    popoverRefs.toggleLabel.textContent = enabled ? "ترجمه: روشن" : "ترجمه: خاموش";
+
+    const rawSize = Number(cfg.translationSizePercent);
+    const sizePct = Number.isFinite(rawSize) ? Math.max(30, Math.min(150, Math.round(rawSize))) : 75;
+    popoverRefs.sizeRange.value = String(sizePct);
+    popoverRefs.sizeVal.textContent = sizePct + "%";
+
+    const mode = getColorMode(cfg);
+    popoverRefs.modeBtns.forEach((btn) => {
+      btn.classList.toggle("is-selected", btn.dataset.mode === mode);
+    });
+
+    populatePopoverModelSelect();
+  }
+
+  function ensurePopover() {
+    if (popoverEl) return popoverEl;
+    const pop = document.createElement("div");
+    pop.id = "fal-popover";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "تنظیمات سریع Lyrify");
+
+    // هدر: نام افزونه + وضعیت + چرخ‌دنده تنظیمات
+    const head = document.createElement("div");
+    head.className = "fal-pop-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "fal-pop-title-wrap";
+    const title = document.createElement("span");
+    title.className = "fal-pop-title";
+    title.textContent = "Lyrify";
+    const statusBadge = document.createElement("span");
+    statusBadge.className = "fal-pop-status";
+    titleWrap.appendChild(title);
+    titleWrap.appendChild(statusBadge);
+
+    const gearBtn = document.createElement("button");
+    gearBtn.type = "button";
+    gearBtn.className = "fal-pop-gear";
+    gearBtn.title = "تنظیمات افزونه";
+    gearBtn.setAttribute("aria-label", "تنظیمات افزونه");
+    gearBtn.appendChild(createGearIcon());
+    gearBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closePopover();
+      try { sendMessage({ type: "openOptions" }).catch(() => {}); } catch (err) {}
+    });
+    head.appendChild(titleWrap);
+    head.appendChild(gearBtn);
+    pop.appendChild(head);
+
+    // کادر خطای قابل کلیک (کلیک روی خود پیام = تلاش مجدد)
+    const errorBox = document.createElement("button");
+    errorBox.type = "button";
+    errorBox.className = "fal-pop-error";
+    errorBox.style.display = "none";
+    const errorMsg = document.createElement("div");
+    errorMsg.className = "fal-pop-err-msg";
+    const errorHint = document.createElement("div");
+    errorHint.className = "fal-err-cta";
+    errorHint.textContent = "کلیک روی پیام: تلاش مجدد";
+    errorBox.appendChild(errorMsg);
+    errorBox.appendChild(errorHint);
+    errorBox.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      retryTranslationNow();
+    });
+    pop.appendChild(errorBox);
+
+    // دکمه‌های اصلی: روشن/خاموش + ترجمهٔ مجدد
+    const actions = document.createElement("div");
+    actions.className = "fal-pop-actions";
+
+    const toggleBtn = document.createElement("button");
+    toggleBtn.type = "button";
+    toggleBtn.className = "fal-pop-btn";
+    toggleBtn.appendChild(createPowerIcon());
+    const toggleLabel = document.createElement("span");
+    toggleLabel.textContent = "ترجمه: روشن";
+    toggleBtn.appendChild(toggleLabel);
+    toggleBtn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = state.status === "off" ? true : !state.settings.enabled;
+      state.settings.enabled = next;
+      if (next) {
+        enableTranslationNow();
+      } else {
+        abortCurrentWork("canceled-by-user");
+        clearInjected();
+        setStatus("off");
+      }
+      renderPopoverState();
+      try {
+        const r = await sendMessage({ type: "saveSettings", patch: { enabled: next } });
+        if (r && r.ok && r.settings) state.settings = r.settings;
+      } catch (err) {}
+    });
+
+    const retranslateBtn = document.createElement("button");
+    retranslateBtn.type = "button";
+    retranslateBtn.className = "fal-pop-btn";
+    retranslateBtn.appendChild(createRetranslateIcon());
+    const retranslateLabel = document.createElement("span");
+    retranslateLabel.textContent = "ترجمهٔ مجدد";
+    retranslateBtn.appendChild(retranslateLabel);
+    retranslateBtn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!state.settings.enabled) {
+        state.settings.enabled = true;
+        try { await sendMessage({ type: "saveSettings", patch: { enabled: true } }); } catch (err) {}
+      }
+      triggerRetranslate({ forceLang: true, bypassCache: true });
+      renderPopoverState();
+    });
+
+    actions.appendChild(toggleBtn);
+    actions.appendChild(retranslateBtn);
+    pop.appendChild(actions);
+
+    // اندازهٔ فونت (درصدی)
+    const sizeSec = document.createElement("div");
+    sizeSec.className = "fal-pop-section";
+    const sizeLabelRow = document.createElement("div");
+    sizeLabelRow.className = "fal-pop-label-row";
+    const sizeLabel = document.createElement("span");
+    sizeLabel.textContent = "اندازهٔ ترجمه";
+    const sizeVal = document.createElement("span");
+    sizeVal.className = "fal-pop-val";
+    sizeVal.textContent = "75%";
+    sizeLabelRow.appendChild(sizeLabel);
+    sizeLabelRow.appendChild(sizeVal);
+
+    const sizeRange = document.createElement("input");
+    sizeRange.type = "range";
+    sizeRange.className = "fal-pop-range";
+    sizeRange.min = "30";
+    sizeRange.max = "150";
+    sizeRange.step = "1";
+    sizeRange.value = "75";
+    sizeRange.addEventListener("input", () => {
+      const v = Math.max(30, Math.min(150, Math.round(Number(sizeRange.value) || 75)));
+      state.settings.translationSizePercent = v;
+      sizeVal.textContent = v + "%";
+      applyTranslationAppearance(state.settings);
+      clearTimeout(popoverSizeSaveTimer);
+      popoverSizeSaveTimer = setTimeout(() => {
+        sendMessage({ type: "saveSettings", patch: { translationSizePercent: v } }).catch(() => {});
+      }, 220);
+    });
+    sizeSec.appendChild(sizeLabelRow);
+    sizeSec.appendChild(sizeRange);
+    pop.appendChild(sizeSec);
+
+    // حالت رنگ (بدون غلظت)
+    const colorSec = document.createElement("div");
+    colorSec.className = "fal-pop-section";
+    const colorLabelRow = document.createElement("div");
+    colorLabelRow.className = "fal-pop-label-row";
+    const colorLabel = document.createElement("span");
+    colorLabel.textContent = "حالت رنگ";
+    colorLabelRow.appendChild(colorLabel);
+    colorSec.appendChild(colorLabelRow);
+
+    const seg = document.createElement("div");
+    seg.className = "fal-pop-seg";
+    const modeDefs = [
+      { id: "custom", label: "دلخواه" },
+      { id: "auto", label: "خودکار" },
+      { id: "contrast", label: "متضاد" }
+    ];
+    const modeBtns = modeDefs.map((md) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "fal-pop-seg-btn";
+      btn.dataset.mode = md.id;
+      btn.textContent = md.label;
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        state.settings.translationColorMode = md.id;
+        applyTranslationAppearance(state.settings);
+        renderPopoverState();
+        sendMessage({ type: "saveSettings", patch: { translationColorMode: md.id } }).catch(() => {});
+      });
+      seg.appendChild(btn);
+      return btn;
+    });
+    colorSec.appendChild(seg);
+    pop.appendChild(colorSec);
+
+    // انتخاب سریع مدل (فقط مدل‌های پرووایدر انتخاب‌شده در تنظیمات)
+    const modelSec = document.createElement("div");
+    modelSec.className = "fal-pop-section";
+    const modelLabelRow = document.createElement("div");
+    modelLabelRow.className = "fal-pop-label-row";
+    const modelLabel = document.createElement("span");
+    modelLabel.textContent = "مدل";
+    modelLabelRow.appendChild(modelLabel);
+    modelSec.appendChild(modelLabelRow);
+
+    const modelSelect = document.createElement("select");
+    modelSelect.className = "fal-pop-select";
+    modelSelect.setAttribute("aria-label", "انتخاب مدل ترجمه");
+    modelSelect.addEventListener("change", async () => {
+      const chosen = modelSelect.value;
+      if (!chosen || chosen === state.settings.model) return;
+      state.settings.model = chosen;
+      try {
+        const r = await sendMessage({ type: "saveSettings", patch: { model: chosen } });
+        if (r && r.ok && r.settings) state.settings = r.settings;
+      } catch (err) {}
+      if (state.settings.enabled) {
+        triggerRetranslate({ forceLang: false, bypassCache: false });
+      }
+      renderPopoverState();
+    });
+    modelSec.appendChild(modelSelect);
+    pop.appendChild(modelSec);
+
+    popoverRefs = {
+      statusBadge,
+      errorBox,
+      errorMsg,
+      toggleBtn,
+      toggleLabel,
+      sizeRange,
+      sizeVal,
+      modeBtns,
+      modelSelect
+    };
+    popoverEl = pop;
+    return pop;
+  }
+
+  function openPopover() {
+    const b = document.getElementById("fal-btn") || toggleBtnEl;
+    if (!b) return;
+    bindOverlayListeners();
+    const pop = ensurePopover();
+    popoverOpen = true;
+    b.setAttribute("aria-expanded", "true");
+    if (errorChipEl) errorChipEl.style.display = "none";
+    getOverlayRoot().appendChild(pop);
+    renderPopoverState();
+    repositionOverlays();
+    loadPopoverModels();
+  }
+
+  function closePopover() {
+    popoverOpen = false;
+    const b = document.getElementById("fal-btn") || toggleBtnEl;
+    if (b) b.setAttribute("aria-expanded", "false");
+    if (popoverEl && popoverEl.parentElement) popoverEl.parentElement.removeChild(popoverEl);
+    updateErrorChip();
   }
 
   function enableTranslationNow() {
@@ -2126,84 +2860,49 @@
     }
   }
 
-  async function onButtonClick(e) {
+  function onButtonClick(e) {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
     }
     btnPointerDownAt = 0;
-
-    // اگر در حالت خطا، پیدا نشدن یا در حال انتظار طولانی/گیرکردن بود → لغو و تلاش دوبارهٔ فوری
-    const wasError = state.status === "error";
-    const wasBusy = state.busy || state.status === "busy";
-    if (wasError || state.status === "notfound" || wasBusy || state.status === "searching") {
-      abortCurrentWork();
-      state.errorText = "";
-      state.errorUntil = 0;
-      state.lastReqKey = "";
-      state.fallbackCheckedSig = "";
-      state.noLyricsTicks = 0;
-      state.forceRetranslate = wasError || wasBusy;
-      if (!state.settings.enabled) {
-        state.settings.enabled = true;
-        try { await sendMessage({ type: "saveSettings", patch: { enabled: true } }); } catch (err) {}
-      }
-      setStatus("idle");
-      scheduleGather(50);
-      return;
-    }
-
-    const next = state.status === "off" ? true : !state.settings.enabled;
-    state.settings.enabled = next;
-    if (next) {
-      enableTranslationNow();
-    } else {
-      abortCurrentWork();
-      clearInjected();
-      setStatus("off");
-    }
-    try {
-      const r = await sendMessage({ type: "saveSettings", patch: { enabled: next } });
-      if (r && r.ok && r.settings) {
-        state.settings = r.settings;
-      }
-    } catch (err) {}
+    if (popoverOpen) closePopover();
+    else openPopover();
   }
 
   function setStatus(kind, arg) {
     state.status = kind;
     const b = document.getElementById("fal-btn") || toggleBtnEl;
     if (!b) return;
+    ensureBtnIcon(b);
     const isOnLight = b.classList.contains("fal-on-light");
     b.className = "fal-" + kind + " " + activeBtnMode + (isOnLight ? " fal-on-light" : "");
     const hasLines = !!gatherSourceEls().length;
     b.classList.toggle("fal-idlepage", !hasLines && kind !== "searching" && kind !== "error");
+    b.setAttribute("aria-expanded", popoverOpen ? "true" : "false");
+
+    let label = "ترجمهٔ لایریک";
     if (kind === "busy") {
-      b.title = "در حال ترجمه…" + (typeof arg === "number" ? " (" + arg + " خط)" : "") + " — کلیک: لغو و تلاش مجدد";
-      b.textContent = "در حال ترجمه…";
+      label = "در حال ترجمه…" + (typeof arg === "number" ? " (" + arg + " خط)" : "");
     } else if (kind === "searching") {
-      b.title = "در حال جستجوی لایریک در منابع آنلاین… — کلیک: تلاش مجدد";
-      b.textContent = "جستجوی لایریک…";
+      label = "در حال جستجوی لایریک…";
     } else if (kind === "notfound") {
-      b.title = "لایریک این آهنگ در اسپاتیفای و منابع دیگر پیدا نشد — برای تلاش دوباره کلیک کن";
-      b.textContent = "لایریک پیدا نشد";
+      label = "لایریک پیدا نشد";
     } else if (kind === "done") {
-      b.title = "ترجمه شد" + (arg ? " (از کش)" : "");
-      b.textContent = "ترجمه: روشن";
+      label = "ترجمه روشن" + (arg ? " (از کش)" : "");
     } else if (kind === "persian") {
-      b.title = "این آهنگ فارسی تشخیص داده شد — اگر اشتباه است، از پنجرهٔ افزونه «ترجمهٔ مجدد» را بزن";
-      b.textContent = "فارسی";
+      label = "این آهنگ فارسی تشخیص داده شد";
     } else if (kind === "error") {
-      b.title = state.errorText || "خطا — برای تلاش مجدد کلیک کن";
-      b.textContent = "خطا (کلیک: تلاش مجدد)";
+      label = state.errorText || "خطا در ترجمه";
     } else if (kind === "off") {
-      b.title = "ترجمه خاموش — برای روشن‌کردن کلیک کن";
-      b.textContent = "ترجمه: خاموش";
-    } else {
-      b.title = "ترجمهٔ لایریک — برای روشن/خاموش کلیک کن";
-      b.textContent = "ترجمهٔ لایریک";
+      label = "ترجمه خاموش";
     }
+    b.title = label;
+    b.setAttribute("aria-label", label);
+    bindOverlayListeners();
     placeToggleButton(b);
+    updateErrorChip();
+    if (popoverOpen) renderPopoverState();
   }
 
   function triggerRetranslate(opts) {
@@ -2293,6 +2992,7 @@
             sweep();
           }
         }
+        if (popoverOpen) renderPopoverState();
       });
     } catch (e) { /* Chrome-compat */ }
   }

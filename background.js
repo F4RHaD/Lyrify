@@ -1840,11 +1840,44 @@ function classifySender(sender) {
   return "unknown";
 }
 
+const CONTENT_ALLOWED_SETTING_KEYS = new Set([
+  "enabled", "model", "translationSizePercent", "translationColorMode"
+]);
+
+function validateContentSettingsPatch(patch) {
+  const keys = Object.keys(patch || {});
+  if (!keys.length) return { ok: false };
+  const clean = {};
+  for (const k of keys) {
+    if (!CONTENT_ALLOWED_SETTING_KEYS.has(k)) return { ok: false };
+    const v = patch[k];
+    if (k === "enabled") {
+      if (typeof v !== "boolean") return { ok: false };
+      clean.enabled = v;
+    } else if (k === "model") {
+      if (typeof v !== "string") return { ok: false };
+      const trimmed = v.trim();
+      if (!trimmed || trimmed.length > 140 || !/^[a-zA-Z0-9._:/-]+$/.test(trimmed)) return { ok: false };
+      clean.model = trimmed;
+    } else if (k === "translationSizePercent") {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return { ok: false };
+      clean.translationSizePercent = Math.max(30, Math.min(150, Math.round(n)));
+    } else if (k === "translationColorMode") {
+      if (v !== "custom" && v !== "auto" && v !== "contrast") return { ok: false };
+      clean.translationColorMode = v;
+    }
+  }
+  return { ok: true, patch: clean };
+}
+
 const MESSAGE_PERMISSIONS = {
   translate: ["content"],
   abort: ["content"],
   extractCoverColor: ["content"],
   fetchExternalLyrics: ["content"],
+  contentListModels: ["content"],
+  openOptions: ["content"],
   getPublicSettings: ["content", "popup", "options"],
   settings: ["content", "popup", "options"],
   optionsGetSettings: ["options"],
@@ -1914,12 +1947,19 @@ async function handleRuntimeMessage(msg, sender) {
         if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
           return { ok: false, error: "تنظیمات نامعتبر است", code: "invalid-payload" };
         }
-        if (role === "content" || role === "popup") {
+        if (role === "popup") {
           const keys = Object.keys(patch);
           if (keys.length !== 1 || keys[0] !== "enabled" || typeof patch.enabled !== "boolean") {
             return { ok: false, error: ERR_FA["forbidden"], code: "forbidden" };
           }
           return { ok: true, settings: await saveEnabledOnly(patch.enabled) };
+        }
+        if (role === "content") {
+          const validated = validateContentSettingsPatch(patch);
+          if (!validated.ok) {
+            return { ok: false, error: ERR_FA["forbidden"], code: "forbidden" };
+          }
+          return { ok: true, settings: await saveSettings(validated.patch, { allowSecrets: false }) };
         }
         return { ok: true, settings: await saveSettings(patch, { allowSecrets: true }) };
       }
@@ -1927,6 +1967,36 @@ async function handleRuntimeMessage(msg, sender) {
         return { ok: true, settings: await clearAllApiKeys() };
       case "providers":
         return { ok: true, providers: PROVIDERS };
+      case "contentListModels": {
+        const s = await getPrivateSettings();
+        const prov = PROVIDERS[s.provider] || PROVIDERS.gemini;
+        const activeModel = s.model || (prov.models[0] || "");
+        let models = filterUsableModels(s.provider, prov.models);
+        try {
+          const mr = await fetchModels({
+            provider: s.provider,
+            apiKey: (s.apiKeys && s.apiKeys[s.provider]) || "",
+            baseUrl: s.baseUrl,
+            force: false
+          });
+          if (mr && Array.isArray(mr.models) && mr.models.length) {
+            models = mr.models;
+          }
+        } catch (e) {
+          // اگر دریافت زنده/کش ناموفق بود، فهرست امن پیش‌فرض همان پرووایدر برگردانده می‌شود
+        }
+        if (activeModel && !models.includes(activeModel)) {
+          models = [activeModel].concat(models);
+        }
+        return { ok: true, provider: s.provider, activeModel, models };
+      }
+      case "openOptions": {
+        if (api.runtime && typeof api.runtime.openOptionsPage === "function") {
+          await Promise.resolve(api.runtime.openOptionsPage());
+          return { ok: true };
+        }
+        return { ok: false, error: "باز کردن تنظیمات پشتیبانی نشد", code: "unsupported" };
+      }
       case "models": {
         const mr = await fetchModels({ provider: msg.provider, apiKey: msg.apiKey, baseUrl: msg.baseUrl, force: !!msg.force });
         const resp = { ok: true, models: mr.models, fromCache: mr.fromCache, live: mr.live, fetchedAt: mr.fetchedAt };
